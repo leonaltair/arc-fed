@@ -1,0 +1,88 @@
+name: Inspect macOS hosted runner
+
+# Read-only probes for determining whether GitHub's hosted macOS runner is a VM.
+# Trigger manually with:
+#   gh workflow run inspect-macos-runner.yml
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect macos-latest
+    runs-on: macos-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Collect runner and hardware information
+        run: |
+          set +e
+          echo '== Runner context =='
+          echo "runner.os=${RUNNER_OS}"
+          echo "runner.arch=${RUNNER_ARCH}"
+          echo "runner.name=${RUNNER_NAME}"
+          echo "image.version=${ImageVersion:-<unset>}"
+          echo "image.os=${ImageOS:-<unset>}"
+
+          echo
+          echo '== macOS and kernel =='
+          sw_vers
+          uname -a
+
+          echo
+          echo '== CPU and machine model =='
+          sysctl hw.model hw.machine hw.ncpu hw.physicalcpu hw.logicalcpu \
+            machdep.cpu.vendor machdep.cpu.brand_string machdep.cpu.features
+
+          echo
+          echo '== Hardware overview =='
+          system_profiler SPHardwareDataType | awk -F: '
+            $1 ~ /Model Name|Model Identifier|Chip|Processor Name|Processor Speed|Number of Processors|Total Number of Cores|Memory/ {
+              sub(/^[[:space:]]+/, "", $1)
+              print $1 ":" substr($0, index($0, ":") + 1)
+            }
+          '
+
+          echo
+          echo '== IOPlatformExpertDevice (identity fields only) =='
+          ioreg -rd1 -c IOPlatformExpertDevice | grep -E '"(manufacturer|model|compatible|device_type)"'
+
+          echo
+          echo '== Display hardware =='
+          system_profiler SPDisplaysDataType
+
+      - name: Probe virtualization indicators
+        run: |
+          set +e
+          echo '== CPU hypervisor indicator =='
+          features="$(sysctl -n machdep.cpu.features 2>/dev/null)"
+          echo "machdep.cpu.features=${features:-<not available on this architecture>}"
+          if echo "${features}" | grep -qw VMM; then
+            echo 'VMM flag: present (Intel hypervisor indicator)'
+          else
+            echo 'VMM flag: absent or not applicable'
+          fi
+
+          echo
+          echo '== Hypervisor-related sysctl keys =='
+          sysctl -a 2>/dev/null | grep -iE 'hypervisor|virtualization|(^|\.)hv\.' | sort -u
+
+          echo
+          echo '== Virtualization-related IORegistry entries =='
+          ioreg -l 2>/dev/null \
+            | grep -iE 'VirtualMac|AppleVirtual|Apple Virtual|hypervisor|VMware|VirtualBox|Parallels|QEMU|virtio|Tart' \
+            | grep -viE 'UUID|serial' \
+            | sort -u
+
+          echo
+          echo '== Virtual display and storage indicators =='
+          system_profiler SPDisplaysDataType SPStorageDataType 2>/dev/null \
+            | grep -iE 'virtual|paravirtual|hypervisor|VMware|VirtualBox|Parallels|QEMU|virtio|Tart'
+
+          echo
+          echo '== Interpretation notes =='
+          echo '- VirtualMac*, AppleVirtual*, virtio, VMM, or another hypervisor signature is positive VM evidence.'
+          echo '- A generic Mac model alone does not prove bare metal; virtual machines can report Mac model identifiers.'
+          echo '- Absence of every indicator is inconclusive because a hypervisor may hide its signatures.'
