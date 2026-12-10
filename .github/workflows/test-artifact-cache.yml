@@ -1,0 +1,99 @@
+name: Test artifact and cache
+
+on:
+  workflow_dispatch:
+    inputs:
+      cache_key:
+        description: Cache key suffix; reuse it to test a cross-run cache hit
+        required: true
+        default: demo-v1
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  ARTIFACT_NAME: artifact-cache-test-${{ github.run_id }}-${{ github.run_attempt }}
+  CACHE_KEY: arc-fed-test-${{ inputs.cache_key }}
+
+jobs:
+  produce:
+    name: Produce artifact and cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Restore cache
+        id: producer-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache-test
+          key: ${{ env.CACHE_KEY }}
+
+      - name: Create test files
+        run: |
+          set -euo pipefail
+          mkdir -p artifact .cache-test
+          {
+            echo "message=artifact and cache test passed"
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "run_attempt=${GITHUB_RUN_ATTEMPT}"
+          } > artifact/result.txt
+          echo "cache-payload=v1" > .cache-test/payload.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: artifact/result.txt
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Summarize producer result
+        run: |
+          {
+            echo "### Producer"
+            echo "- Cache key: \`${CACHE_KEY}\`"
+            echo "- Cache hit: \`${{ steps.producer-cache.outputs.cache-hit }}\`"
+            echo "- Artifact: \`${ARTIFACT_NAME}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  consume:
+    name: Verify artifact and cache
+    needs: produce
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: downloaded-artifact
+
+      - name: Restore cache
+        id: consumer-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache-test
+          key: ${{ env.CACHE_KEY }}
+
+      - name: Verify artifact and exact cache hit
+        env:
+          CACHE_HIT: ${{ steps.consumer-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "${CACHE_HIT}" = "true"
+          grep -Fx "message=artifact and cache test passed" downloaded-artifact/result.txt
+          grep -Fx "run_id=${GITHUB_RUN_ID}" downloaded-artifact/result.txt
+          grep -Fx "run_attempt=${GITHUB_RUN_ATTEMPT}" downloaded-artifact/result.txt
+          grep -Fx "cache-payload=v1" .cache-test/payload.txt
+          echo "::notice::Artifact contents and cross-job cache restore verified."
+
+      - name: Summarize consumer result
+        run: |
+          {
+            echo "### Consumer"
+            echo "- Artifact downloaded and verified: \`${ARTIFACT_NAME}\`"
+            echo "- Exact cache hit: \`${{ steps.consumer-cache.outputs.cache-hit }}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
