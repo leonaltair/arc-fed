@@ -41,9 +41,9 @@ on:
         options: [fast, full]
         default: fast
       env_name:
-        description: Environment-typed input (a name, not a real environment)
+        description: "Environment-typed input (optional: the name is only a string unless used in `environment:`; a default would have to exist in the repo or dispatch fails with HTTP 422)"
         type: environment
-        default: staging
+        required: false
       count:
         description: String input that looks like a number (typing demo)
         type: string
@@ -78,7 +78,7 @@ jobs:
           FLAG_TYPED_EQ: ${{ inputs.flag == true }}
           EV_FLAG_TYPED_EQ: ${{ github.event.inputs.flag == true }}
           MODE: ${{ inputs.mode }}
-          ENV_NAME: ${{ inputs.env_name }}
+          ENV_JSON: ${{ toJSON(inputs.env_name) }}
           COUNT_JSON: ${{ toJSON(inputs.count) }}
           SCENARIO: ${{ inputs.scenario }}
           MISSING_INPUT: ${{ github.event.inputs.does_not_exist }}
@@ -101,7 +101,7 @@ jobs:
 
           # choice / environment / string 都是字符串
           assert_match    L1-04d '^(fast|full)$' "$MODE"
-          assert_nonempty L1-04e "$ENV_NAME"
+          assert_match    L1-04e '^".*"$' "$ENV_JSON" "environment 输入也是字符串"
           assert_match    L1-04f '^"[0-9]+"$' "$COUNT_JSON" "string 输入即使像数字也是字符串"
 
           # 未提供的输入求值为空串（scenario 有默认值，只记录）
