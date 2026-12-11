@@ -204,20 +204,29 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+
+      # 状态函数不能物化成 env，只能用"步骤是否执行"来观测
+      - name: Probe !cancelled()
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l3_not_cancelled"
+
       - name: Assert skipped upstream is observable
+        if: always()
         shell: bash
         env:
           UPSTREAM: ${{ needs.skip_source.result }}
-          ALWAYS: ${{ always() }}
-          NOT_CANCELLED: ${{ !cancelled() }}
         run: |
           . scripts/lib/assert.sh
           suite_header "L3 跳过传播"
 
+          # 本 job 自身带 if: always() 且在上游被跳过时仍然执行，这就是 L3-06 的证据
           assert_eq L3-06a skipped "$UPSTREAM"
-          assert_eq L3-06b true    "$ALWAYS"
-          assert_eq L3-08a true    "$NOT_CANCELLED" "未被取消时为真"
           assert_match L3-04c '^(success|failure|cancelled|skipped)$' "$UPSTREAM"
+
+          probed=false
+          if [ -f "${RUNNER_TEMP}/l3_not_cancelled" ]; then probed=true; fi
+          assert_eq L3-08a true "$probed" "未被取消时 !cancelled() 为真"
 
           assert_finish "L3 always"
 

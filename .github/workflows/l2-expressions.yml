@@ -93,21 +93,44 @@ jobs:
 
           assert_finish "L2 functions"
 
-      - name: Status functions
+      # 状态函数只允许出现在 if: 里。放进 env: 或 run: 会让 workflow 解析失败
+      # （dispatch 时就会报 "Unrecognized function: 'success'"），所以这里用
+      # "步骤是否执行" 来观测它们的取值，而不是把返回值物化成环境变量。
+      - name: Probe success()
+        if: success()
         shell: bash
-        env:
-          E_SUCCESS: ${{ success() }}
-          E_FAILURE: ${{ failure() }}
-          E_ALWAYS: ${{ always() }}
-          E_CANCELLED: ${{ cancelled() }}
+        run: echo ran > "${RUNNER_TEMP}/l2_success"
+
+      - name: Probe failure()
+        if: failure()
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l2_failure"
+
+      - name: Probe always()
+        if: always()
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l2_always"
+
+      - name: Probe cancelled()
+        if: cancelled()
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l2_cancelled"
+
+      - name: Evaluate status functions
+        if: always()
+        shell: bash
         run: |
           . scripts/lib/assert.sh
-          suite_header "L2 状态函数"
+          suite_header "L2 状态函数（用步骤是否执行来观测）"
 
-          assert_eq L2-08a true  "$E_SUCCESS"
-          assert_eq L2-08b false "$E_FAILURE"
-          assert_eq L2-08c true  "$E_ALWAYS"
-          assert_eq L2-08d false "$E_CANCELLED"
+          probe() {
+            if [ -f "${RUNNER_TEMP}/$1" ]; then echo true; else echo false; fi
+          }
+
+          assert_eq L2-08a true  "$(probe l2_success)"   "success() 为真"
+          assert_eq L2-08b false "$(probe l2_failure)"   "failure() 为假"
+          assert_eq L2-08c true  "$(probe l2_always)"    "always() 为真"
+          assert_eq L2-08d false "$(probe l2_cancelled)" "cancelled() 为假"
 
           assert_finish "L2 status"
 

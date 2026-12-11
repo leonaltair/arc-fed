@@ -336,6 +336,16 @@ orchestration-suite.yml  (workflow_dispatch)
 19. **`schedule` 是 UTC**，且繁忙时段会延迟；别用它断言「准时」。
 20. **self-hosted runner 需要较新版本**才支持 `upload-artifact@v4` / `cache@v4` 的新后端，
     ARC 镜像过旧会报协议不兼容。
+21. **状态函数只能出现在 `if:` 里**（实测）：`${{ success() }}` / `failure()` / `always()` /
+    `cancelled()` 写进 `env:` 或 `run:` 会让 workflow **解析失败**，dispatch 直接返回
+    422 `Unrecognized function: 'success'`，而不是运行时才报错。要观测它们的取值，只能看
+    "步骤是否被执行"（见 `l2-expressions.yml` 的 marker 写法）。
+22. **`type: environment` 输入的 `default` 会在调度时校验环境是否存在**（实测）：仓库里没有
+    该环境时 dispatch 直接 422 `Provided environment 'staging' does not exist`。要么先创建
+    环境，要么别给默认值。
+23. **dispatch 时 GitHub 会一次性解析整条可复用 workflow 链**：被调 workflow 里任何一处语法/
+    表达式错误，都会让**入口** workflow 的 dispatch 失败（错误消息里会带上被调文件的行号），
+    所以"入口能跑"等于"整条链路都通过了校验"。
 
 ---
 

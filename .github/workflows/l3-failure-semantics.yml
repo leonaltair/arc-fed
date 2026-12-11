@@ -53,15 +53,14 @@ jobs:
         shell: bash
         env:
           UPSTREAM: ${{ needs.will_fail.result }}
-          FAILURE_TRUE: ${{ failure() }}
-          SUCCESS_FALSE: ${{ success() }}
         run: |
           . scripts/lib/assert.sh
           suite_header "L3 负向 · failure() 传播"
 
           assert_eq L3-N01 failure "$UPSTREAM"
-          assert_eq L3-N02 true    "$FAILURE_TRUE"
-          assert_eq L3-N03 false   "$SUCCESS_FALSE"
+          # 本 job 靠 job 级 if: failure() 才会被创建——它跑起来本身就是 L3-N02 的证据。
+          # 状态函数不能写进 env:，所以这里不再把 failure() 的返回值物化。
+          record L3-N02 "本 job 已因 failure() 被触发" "ran"
 
           assert_finish "L3 failure gate"
 
@@ -78,7 +77,6 @@ jobs:
         env:
           FAILED: ${{ needs.will_fail.result }}
           DOWNSTREAM: ${{ needs.downstream_default.result }}
-          ALWAYS_TRUE: ${{ always() }}
         run: |
           . scripts/lib/assert.sh
           suite_header "L3 负向 · always() 与跳过传播"
@@ -86,6 +84,7 @@ jobs:
           assert_eq L3-N04 failure "$FAILED"
           # 上游失败时，没有 if 的下游是 skipped（不是 failure）
           assert_eq L3-N05 skipped "$DOWNSTREAM"
-          assert_eq L3-N06 true    "$ALWAYS_TRUE"
+          # 本 job 带 if: always() 且在上游失败后仍然执行，即 L3-N06 的证据
+          record L3-N06 "本 job 已因 always() 在上游失败后执行" "ran"
 
           assert_finish "L3 always"
