@@ -44,8 +44,8 @@ jobs:
           assert_eq L2-01b true  "$E_NUM_GT"
           # 数字与布尔比较会做数字转换
           assert_eq L2-01c true  "$E_ZERO_EQ_FALSE"
-          # 表达式字符串比较区分大小写
-          assert_eq L2-01d false "$E_CASE_EQ"
+          # 实测：字符串相等比较忽略大小写，'True' == 'true' 为真
+          assert_eq L2-01d true  "$E_CASE_EQ"
           assert_eq L2-01e false "$E_EMPTY_VS_ZERO" "空串与 '0' 不相等"
 
           # 只有空串/null/false/0/NaN 为假；'0' 是非空字符串，为真
@@ -93,47 +93,6 @@ jobs:
 
           assert_finish "L2 functions"
 
-      # 状态函数只允许出现在 if: 里。放进 env: 或 run: 会让 workflow 解析失败
-      # （dispatch 时就会报 "Unrecognized function: 'success'"），所以这里用
-      # "步骤是否执行" 来观测它们的取值，而不是把返回值物化成环境变量。
-      - name: Probe success()
-        if: success()
-        shell: bash
-        run: echo ran > "${RUNNER_TEMP}/l2_success"
-
-      - name: Probe failure()
-        if: failure()
-        shell: bash
-        run: echo ran > "${RUNNER_TEMP}/l2_failure"
-
-      - name: Probe always()
-        if: always()
-        shell: bash
-        run: echo ran > "${RUNNER_TEMP}/l2_always"
-
-      - name: Probe cancelled()
-        if: cancelled()
-        shell: bash
-        run: echo ran > "${RUNNER_TEMP}/l2_cancelled"
-
-      - name: Evaluate status functions
-        if: always()
-        shell: bash
-        run: |
-          . scripts/lib/assert.sh
-          suite_header "L2 状态函数（用步骤是否执行来观测）"
-
-          probe() {
-            if [ -f "${RUNNER_TEMP}/$1" ]; then echo true; else echo false; fi
-          }
-
-          assert_eq L2-08a true  "$(probe l2_success)"   "success() 为真"
-          assert_eq L2-08b false "$(probe l2_failure)"   "failure() 为假"
-          assert_eq L2-08c true  "$(probe l2_always)"    "always() 为真"
-          assert_eq L2-08d false "$(probe l2_cancelled)" "cancelled() 为假"
-
-          assert_finish "L2 status"
-
       - name: Object round trip through toJSON and fromJSON
         shell: bash
         env:
@@ -169,6 +128,57 @@ jobs:
           assert_contains L2-12b "$whole_file" '${NOT_EXPANDED}' "单引号 heredoc 不做 shell 展开"
 
           assert_finish "L2 multiline"
+
+  # 状态函数单独成 job：它们观测的是"前一步有没有失败"，如果和普通断言放在同一个
+  # job 里，任何一条断言失败都会污染 success()/failure() 的取值，变成噪声。
+  status_functions:
+    name: L2 status functions
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # 状态函数只允许出现在 if: 里。放进 env: 或 run: 会让 workflow 解析失败
+      # （dispatch 时就会报 "Unrecognized function: 'success'"），所以只能用
+      # "步骤是否执行" 来观测它们的取值。
+      - name: Probe success()
+        if: success()
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l2_success"
+
+      - name: Probe failure()
+        if: failure()
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l2_failure"
+
+      - name: Probe always()
+        if: always()
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l2_always"
+
+      - name: Probe cancelled()
+        if: cancelled()
+        shell: bash
+        run: echo ran > "${RUNNER_TEMP}/l2_cancelled"
+
+      - name: Evaluate status functions
+        if: always()
+        shell: bash
+        run: |
+          # 本 job 里没有会失败的步骤，所以这里的取值是干净的
+          probe() {
+            if [ -f "${RUNNER_TEMP}/$1" ]; then echo true; else echo false; fi
+          }
+
+          . scripts/lib/assert.sh
+          suite_header "L2 状态函数（用步骤是否执行来观测）"
+
+          assert_eq L2-08a true  "$(probe l2_success)"   "success() 为真"
+          assert_eq L2-08b false "$(probe l2_failure)"   "failure() 为假"
+          assert_eq L2-08c true  "$(probe l2_always)"    "always() 为真"
+          assert_eq L2-08d false "$(probe l2_cancelled)" "cancelled() 为假"
+
+          assert_finish "L2 status"
 
   script_injection:
     name: L2 script injection safety

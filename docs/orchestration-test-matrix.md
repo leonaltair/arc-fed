@@ -194,7 +194,7 @@ orchestration-suite.yml  (workflow_dispatch)
 | L2-06 | `join` / `toJSON` / `fromJSON` | 数组 ⇄ 字符串、对象 ⇄ JSON | 动态 matrix 的前置技能 |
 | L2-07 | `hashFiles` | `hashFiles('**/package-lock.json')` | 必须先 checkout，否则空串；glob 相对 workspace |
 | L2-08 | 状态函数 | `success() failure() always() cancelled()` | job 与 step 两个层级语义不同 |
-| L2-09 | 大小写/类型严格性 | `'True' == 'true'` 为 false | 表达式字符串比较区分大小写 |
+| L2-09 | 大小写语义（**已实测**） | `'True' == 'true'` 为 **true** | 相等比较**忽略大小写**；关系比较（`>` `<`）才是逐字符比较，`'10' > '9'` 为 false |
 | L2-10 | 脚本注入 | `run: echo "${{ github.event.pull_request.title }}"` | **不安全**；应 `env:` 中转后再 `$VAR` |
 | L2-11 | `${{ }}` 的位置差异 | `if:` 里不需要、`run:` 里必须；`env`/`with` 里是编译期替换 | 混用会出现字面量未被替换 |
 | L2-12 | 多行/引号 | `run: \|` 与 `${{ }}` 并存 | `$` 被 shell 吃掉的情况 |
@@ -346,6 +346,12 @@ orchestration-suite.yml  (workflow_dispatch)
 23. **dispatch 时 GitHub 会一次性解析整条可复用 workflow 链**：被调 workflow 里任何一处语法/
     表达式错误，都会让**入口** workflow 的 dispatch 失败（错误消息里会带上被调文件的行号），
     所以"入口能跑"等于"整条链路都通过了校验"。
+24. **字符串相等比较忽略大小写**（实测）：`'True' == 'true'` 为 **true**；但关系运算符是逐字符
+    比较，`'10' > '9'` 为 **false**。这两条方向相反，最容易记混。
+25. **未提供的输入，`toJSON()` 出来是字面量 `null`**（实测）：不是空串、也不是 `""`，所以
+    `assert_match '^".*"$'` 会失配；未提供的 `environment` 输入就是这种情况。
+26. **`success()` / `failure()` 是"这个 job 截至目前"的状态**：同一个 job 里只要前面有一条断言
+    失败，`success()` 立刻变假。所以测状态函数要单独开一个 job，否则断言失败会互相污染。
 
 ---
 

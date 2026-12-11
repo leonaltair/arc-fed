@@ -96,12 +96,13 @@ jobs:
           want_typed=true
           if [ "$FLAG_JSON" = "false" ]; then want_typed=false; fi
           assert_eq L1-05a "$want_typed" "$FLAG_TYPED_EQ"
-          # 字符串 'true' 与 boolean true 比较要经过数字转换（NaN），先记录现象
-          record L1-04c "github.event.inputs.flag == true" "$EV_FLAG_TYPED_EQ"
+          # 实测：字符串 'true' 与 boolean true 比较走数字转换（NaN），恒为假
+          assert_eq L1-04c false "$EV_FLAG_TYPED_EQ"
 
           # choice / environment / string 都是字符串
           assert_match    L1-04d '^(fast|full)$' "$MODE"
-          assert_match    L1-04e '^".*"$' "$ENV_JSON" "environment 输入也是字符串"
+          # 实测：未提供的 environment 输入，toJSON 出来是字面量 null（不是空串、不是 ""）
+          assert_match    L1-04e '^(null|".*")$' "$ENV_JSON" "未提供时为 null，提供时为带引号字符串"
           assert_match    L1-04f '^"[0-9]+"$' "$COUNT_JSON" "string 输入即使像数字也是字符串"
 
           # 未提供的输入求值为空串（scenario 有默认值，只记录）
