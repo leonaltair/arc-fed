@@ -126,6 +126,7 @@ jobs:
           whole_file="$(cat "$RUNNER_TEMP/l2_multiline.txt")"
 
           assert_eq       L2-12a "mode=${SURFACE}" "$first_line" "表达式插值发生在 shell 之前"
+          # shellcheck disable=SC2016
           assert_contains L2-12b "$whole_file" '${NOT_EXPANDED}' "单引号 heredoc 不做 shell 展开"
 
           assert_finish "L2 multiline"
