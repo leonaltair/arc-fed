@@ -352,6 +352,10 @@ orchestration-suite.yml  (workflow_dispatch)
     `assert_match '^".*"$'` 会失配；未提供的 `environment` 输入就是这种情况。
 26. **`success()` / `failure()` 是"这个 job 截至目前"的状态**：同一个 job 里只要前面有一条断言
     失败，`success()` 立刻变假。所以测状态函数要单独开一个 job，否则断言失败会互相污染。
+27. **静态检查与运行时不一致的两处**（实测）：`github.event.inputs.<未声明的键>` 运行时求值为
+    空串，但 actionlint 会报 `property ... is not defined`；`if: false` 运行时就是"永远跳过"，
+    但 actionlint 的 `if-cond` 判它无用。想同时让两边满意，前者改用 `toJSON(...)` 断言键不存在，
+    后者用一个引用 `inputs` 的恒假条件。
 
 ---
 

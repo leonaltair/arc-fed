@@ -178,7 +178,9 @@ jobs:
   # ---------------------------------------------------------------------------
   skip_source:
     name: L3 source that is skipped
-    if: false
+    # 一个永不为真的条件：surface 的取值只可能是 ubuntu / macos。
+    # 不写 `if: false`，是因为 actionlint 的 if-cond 规则会把它判成无用条件。
+    if: inputs.surface == 'skip-source'
     runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:

@@ -81,7 +81,8 @@ jobs:
           ENV_JSON: ${{ toJSON(inputs.env_name) }}
           COUNT_JSON: ${{ toJSON(inputs.count) }}
           SCENARIO: ${{ inputs.scenario }}
-          MISSING_INPUT: ${{ github.event.inputs.does_not_exist }}
+          EV_ENV_INPUT: ${{ github.event.inputs.env_name }}
+          EV_INPUTS_JSON: ${{ toJSON(github.event.inputs) }}
           EV_NAME: ${{ github.event_name }}
         run: |
           . scripts/lib/assert.sh
@@ -107,7 +108,10 @@ jobs:
 
           # 未提供的输入求值为空串（scenario 有默认值，只记录）
           record L1-18a "scenario 输入" "${SCENARIO:-<empty>}"
-          assert_empty L1-18b "${MISSING_INPUT:-}" "不存在的输入不报错"
+          assert_empty L1-18b "$EV_ENV_INPUT" "未提供的可选输入求值为空串"
+          # 未声明的键根本不会出现在调度载荷里（直接访问虽然在运行时得到空串，
+          # 但 actionlint 会报 property is not defined，所以用 JSON 断言）
+          assert_not_contains L1-18c "$EV_INPUTS_JSON" "does_not_exist"
 
           assert_eq L1-03b workflow_dispatch "$EV_NAME"
 

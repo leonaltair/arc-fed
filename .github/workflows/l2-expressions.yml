@@ -116,6 +116,7 @@ jobs:
           . scripts/lib/assert.sh
           suite_header "L2 多行与插值"
 
+          # shellcheck disable=SC2016  # 故意用单引号 heredoc 演示不做 shell 展开
           cat > "$RUNNER_TEMP/l2_multiline.txt" <<'EOF'
           mode=${{ inputs.surface }}
           literal=${NOT_EXPANDED}
@@ -198,6 +199,7 @@ jobs:
           . scripts/lib/assert.sh
           suite_header "L2 脚本注入"
 
+          # shellcheck disable=SC2016  # 单引号是重点：值必须保持字面量
           expected='$(id); `whoami`; "quoted"; *glob?'
           assert_eq       L2-10a "$expected" "$PAYLOAD" "env 中转后保持字面量"
           assert_not_contains L2-10b "$PAYLOAD" "uid=" "未被当作命令执行"

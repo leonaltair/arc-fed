@@ -2,11 +2,10 @@ name: Lint workflows
 
 # P0 hygiene: actionlint catches the class of mistake that otherwise only shows up
 # as a red run (bad expression syntax, wrong context, a workflow_call input name
-# that doesn't exist, `uses:` pointing at a missing local workflow, ...).
+# that doesn't exist, `uses:` pointing at a missing local workflow, shellcheck
+# findings inside `run:` blocks, ...).
 #
-# `continue-on-error` is on the *first* push on purpose: confirm actionlint is
-# clean against this repo once, then delete the two `continue-on-error` lines to
-# make lint blocking.
+# This job is blocking. If it goes red, fix the finding instead of silencing it.
 
 on:
   push:
@@ -26,14 +25,12 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Download actionlint
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           bash <(curl -sSf https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
 
       - name: Run actionlint
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
