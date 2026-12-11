@@ -1,0 +1,230 @@
+name: L1 · Triggers and built-in contexts
+
+# Reusable workflow, called by orchestration-suite.yml with an execution surface.
+#
+# Scope: every case here is observable under `workflow_dispatch`, which is the
+# suite's only trigger. Contexts that only exist for other events (push refs, PR
+# head/base refs, draft flag, labels, schedule cron, workflow_run) are covered by
+# l1-event-probe.yml, which asserts itself every time those events fire.
+#
+# Case ids map 1:1 to docs/orchestration-test-matrix.md §3 L1.
+
+on:
+  workflow_call:
+    inputs:
+      surface:
+        description: Execution surface (ubuntu | macos)
+        required: true
+        type: string
+      retries:
+        description: Typed number input, used to prove workflow_call input typing
+        required: false
+        default: 3
+        type: number
+    outputs:
+      surface:
+        description: Echo of the surface input; exercises cross-workflow output wiring
+        value: ${{ jobs.contexts.outputs.surface }}
+
+permissions:
+  contents: read
+
+env:
+  # Workflow-level default, overridden at job and step level in `env_scope`.
+  WF_ENV: workflow
+
+jobs:
+  contexts:
+    name: "L1 contexts (${{ inputs.surface }})"
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      surface: ${{ inputs.surface }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Event, ref and repository contexts
+        shell: bash
+        env:
+          EV: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          REF_IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          SERVER_URL: ${{ github.server_url }}
+          API_URL: ${{ github.api_url }}
+          ACTOR: ${{ github.actor }}
+          SENDER: ${{ github.event.sender.login }}
+          TOKEN_IS_EMPTY: ${{ github.token == '' }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          JOB_ID: ${{ github.job }}
+          DISPATCH_LEVEL: ${{ github.event.inputs.level }}
+          MISSING_VAR: ${{ vars.SOME_VAR_THAT_DOES_NOT_EXIST }}
+          RETRIES_JSON: ${{ toJSON(inputs.retries) }}
+          RETRIES_IS_NUMBER: ${{ inputs.retries == 3 }}
+          SURFACE_JSON: ${{ toJSON(inputs.surface) }}
+          SURFACE_ECHO: ${{ inputs.surface }}
+          AND_OP: ${{ github.event_name == 'workflow_dispatch' && github.repository != '' }}
+          OR_OP: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+          NOT_OP: ${{ !(github.event_name == 'push') }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L1 触发与内置变量 · ${{ inputs.surface }}"
+
+          # 触发类型与 ref 形态（兼容从 tag ref 手动调度的情况）
+          assert_eq      L1-03   workflow_dispatch "$EV"
+          assert_eq      L1-06a  branch            "$REF_TYPE"
+          if [ "$REF_TYPE" = "tag" ]; then
+            assert_eq    L1-06b  true  "$REF_IS_TAG"
+          else
+            assert_eq    L1-06b  false "$REF_IS_TAG"
+          fi
+          want_ref_kind=heads
+          if [ "$REF_TYPE" = "tag" ]; then want_ref_kind=tags; fi
+          assert_eq      L1-07c  "refs/${want_ref_kind}/${REF_NAME}" "$REF"
+          assert_nonempty L1-07d "$REF_NAME"
+
+          # PR 专属 ref 在非 PR 事件下为空（取值应为空字符串，不是报错）
+          assert_empty   L1-07a  "$HEAD_REF"
+          assert_empty   L1-07b  "$BASE_REF"
+
+          # 表达式运算符
+          assert_true    L1-16a  "$AND_OP"
+          assert_true    L1-16b  "$OR_OP"
+          assert_true    L1-16c  "$NOT_OP"
+
+          # 仓库、身份与服务地址
+          assert_eq      L1-22a  "$OWNER/$REPO_NAME" "$REPO"
+          assert_eq      L1-22b  https://github.com  "$SERVER_URL"
+          assert_eq      L1-22c  https://api.github.com "$API_URL"
+          assert_match   L1-22d  '^[0-9a-f]{40}$'   "$SHA"
+          assert_match   L1-22e  '^[0-9]+$'         "$RUN_ID"
+          assert_match   L1-22f  '^[0-9]+$'         "$RUN_ATTEMPT"
+          assert_eq      L1-11a  "$ACTOR"           "$SENDER"
+          assert_nonempty L1-11b "$ACTOR"
+          assert_false   L1-22g  "$TOKEN_IS_EMPTY" "github.token 非空（值不会被打印）"
+
+          # 未定义的 vars 求值为空字符串，不是报错
+          assert_empty   L1-17   "${MISSING_VAR:-}"
+
+          # workflow_call 的输入类型被保留（number 就是 number）
+          assert_eq      L1-24a  3     "$RETRIES_JSON"
+          assert_true    L1-24b  "$RETRIES_IS_NUMBER"
+          assert_match   L1-24c  '^"(ubuntu|macos)"$' "$SURFACE_JSON"
+
+          # 被调 workflow 仍能看到原始 dispatch 载荷里的 inputs（字符串形态）
+          assert_nonempty L1-25 "$DISPATCH_LEVEL"
+
+          # 已知怪癖：这两个 context 在 reusable workflow 里的取值容易误判，先记录
+          record         L1-21a  "caller workflow name?" "$WORKFLOW_NAME"
+          record         L1-21b  "caller job id?"        "$JOB_ID"
+          record         L1-21c  "surface echo"          "$SURFACE_ECHO"
+
+          assert_finish "L1 contexts"
+
+  env_scope:
+    name: L1 env precedence
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env:
+      WF_ENV: job-override
+      JOB_ONLY: job
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Job-level env overrides workflow-level env
+        shell: bash
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L1 env 作用域"
+          assert_eq L1-19a job-override "$WF_ENV" "job env 覆盖 workflow env"
+          assert_eq L1-19b job          "$JOB_ONLY"
+          assert_empty L1-19c "${STEP_ONLY:-}" "步骤级 env 对其它步骤不可见"
+          assert_finish "L1 env scope"
+
+      - name: Step-level env overrides job-level env
+        shell: bash
+        env:
+          WF_ENV: step-override
+          STEP_ONLY: step
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L1 env 作用域（步骤级）"
+          assert_eq L1-19d step-override "$WF_ENV"
+          assert_eq L1-19e step          "$STEP_ONLY"
+          assert_finish "L1 env scope (step)"
+
+  runner_facts:
+    name: L1 runner contexts
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner contexts and the RUNNER_LABELS regression
+        shell: bash
+        env:
+          RUNNER_OS_CTX: ${{ runner.os }}
+          RUNNER_ARCH_CTX: ${{ runner.arch }}
+          RUNNER_ENV_CTX: ${{ runner.environment }}
+          ENV_CTX_LOOKUP: ${{ env.RUNNER_ENVIRONMENT }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L1 runner 上下文"
+
+          assert_nonempty L1-20a "$RUNNER_OS_CTX"
+          assert_nonempty L1-20b "$RUNNER_ARCH_CTX"
+          assert_eq       L1-20c github-hosted "$RUNNER_ENV_CTX" "hosted runner 的权威判定"
+          assert_eq       L1-20d github-hosted "${RUNNER_ENVIRONMENT:-}" "同名进程环境变量应一致"
+
+          # env 上下文只包含 workflow/job/step 里定义的变量，
+          # 不含 runner 注入的进程环境变量——这是社区高频误判。
+          assert_empty    L1-26 "$ENV_CTX_LOOKUP" "env 上下文看不到 RUNNER_ENVIRONMENT"
+
+          assert_nonempty L1-20e "${RUNNER_NAME:-}"
+          assert_nonempty L1-20f "${RUNNER_TEMP:-}"
+          assert_nonempty L1-20g "${RUNNER_TOOL_CACHE:-}"
+          assert_nonempty L1-20h "${RUNNER_WORKSPACE:-}"
+
+          # 回归记录：旧版 smoke.yml 把 label 路由断言建立在 RUNNER_LABELS 上，
+          # 而 runner 从不注入该变量，导致那条断言永远失败。
+          # 这里把它变成一条显式的观测项，防止同类错误再次出现。
+          record L1-20i "RUNNER_LABELS 未注入" "value=<${RUNNER_LABELS:-}>"
+          record L1-20j "runner.os"  "$RUNNER_OS_CTX"
+          record L1-20k "runner.arch" "$RUNNER_ARCH_CTX"
+
+          assert_finish "L1 runner facts"
+
+  composite_probe:
+    name: L1 composite action wiring
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Composite assertion
+        id: composite
+        uses: ./.github/actions/assert
+        with:
+          case: L1-23a
+          expected: ${{ inputs.surface }}
+          actual: ${{ inputs.surface }}
+          mode: eq
+
+      - name: Composite action output
+        shell: bash
+        env:
+          COMPOSITE_RESULT: ${{ steps.composite.outputs.result }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L1 复合 action"
+          assert_eq L1-23b PASS "$COMPOSITE_RESULT" "复合 action 的 outputs 可被读取"
+          assert_finish "L1 composite"

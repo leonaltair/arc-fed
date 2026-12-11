@@ -1,52 +1,79 @@
 # arc-fed
 
-Verify GitHub Actions → [Actions Runner Controller (ARC)](https://github.com/actions/actions-runner-controller) dispatch across **two Kubernetes clusters** (`cluster-1`, `cluster-2`).
+GitHub Actions **编排特性测试床**：把社区里从初级到高级的 pipeline 编排用法，
+变成可以自动断言的用例，跑在 GitHub 托管 runner 上，绿=语义符合预期，红=发现差异。
 
-Each cluster runs its own ARC runner set carrying a distinct runner label. A single matrix workflow fans out to both clusters so you can confirm:
+设计蓝图与完整用例矩阵：[`docs/orchestration-test-matrix.md`](docs/orchestration-test-matrix.md)。
 
-1. ARC runners in each cluster register with GitHub and pick up jobs.
-2. Runner labels route each matrix leg to the intended cluster.
-3. The runner pod environment is what you expect (node/runner metadata).
+## 快速开始
 
-## Cluster targeting
+```bash
+# 全量（L1+L2+L3），Linux
+gh workflow run orchestration-suite.yml -f level=all -f surface=ubuntu
 
-Clusters are distinguished by a `cluster:<name>` runner label. Each cluster's
-`RunnerDeployment` (or `RunnerSet`) must advertise the matching label:
+# 只跑一层，便于单条排查
+gh workflow run orchestration-suite.yml -f level=L3
 
-| Cluster  | `runs-on` labels                         |
-|----------|------------------------------------------|
-| cluster-1 | `self-hosted`, `cluster:cluster-1`      |
-| cluster-2 | `self-hosted`, `cluster:cluster-2`      |
+# 在 macOS 上重跑同一套语义（bash 3.2 / BSD 工具链，按 10 倍计费）
+gh workflow run orchestration-suite.yml -f surface=macos
 
-See [`docs/arc-runner-setup.md`](docs/arc-runner-setup.md) for the exact
-`RunnerDeployment` manifests to apply in each cluster.
+# 翻转 boolean 输入，覆盖 job 级 if 的另一条分支
+gh workflow run orchestration-suite.yml -f flag=false
 
-## The verification workflow
-
-[`.github/workflows/verify-arc.yml`](.github/workflows/verify-arc.yml) is the
-entry point: it fires on every push to `main` and via manual dispatch (which can
-target a single cluster: `all` / `cluster-1` / `cluster-2`). For each cluster
-it calls the reusable [`.github/workflows/smoke.yml`](.github/workflows/smoke.yml),
-which runs on that cluster's labeled runner, prints cluster and runner identity,
-and asserts the job landed on the expected `cluster:` label.
-
-> Note: `matrix` can't be referenced in a job-level `if` (evaluated before matrix
-> expansion), so each cluster is a separate caller job delegating to `smoke.yml`.
-
-## Repository layout
-
-```
-.github/workflows/verify-arc.yml   # entry point: triggers + per-cluster caller jobs
-.github/workflows/smoke.yml       # reusable: runs on a cluster's labeled runner
-docs/arc-runner-setup.md            # ARC RunnerDeployment manifests per cluster
-README.md
-.gitignore
+# 只验证“真实失败沿 needs 传播”：这个 run 的结论预期是 FAILURE
+gh workflow run l3-failure-semantics.yml
 ```
 
-## Prerequisites (outside this repo)
+每次运行的 **Job Summary** 就是报告：每个用例一行 `用例 | 期望 | 实际 | 结果`。
 
-- Two k8s clusters with ARC installed and a GitHub PAT / GitHub App configured on
-  the controller (see ARC docs).
-- A `RunnerDeployment`/`RunnerSet` per cluster applying the labels above.
-- This repo enabled for Actions, with self-hosted runners visible under
-  Settings → Actions → Runners (grouped by label).
+## 分层
+
+| 层 | 文件 | 覆盖 |
+|---|---|---|
+| L1 | `l1-contexts.yml` | 触发类型、`github.*` 内置变量、ref 形态、env 作用域、runner 上下文、复合 action |
+| L1 | `l1-event-probe.yml` | 只有 push / PR / tag / schedule 才有的上下文（事件发生时自断言） |
+| L2 | `l2-expressions.yml` | 弱类型比较、三元、`contains/startsWith/format/join/toJSON/fromJSON/hashFiles`、状态函数、脚本注入 |
+| L3 | `l3-needs-outputs.yml` | `needs` / `outputs` / 跳过传播 / `continue-on-error` / 动态矩阵 |
+| L3 | `l3-failure-semantics.yml` | 真实失败的传播（预期红的独立 workflow） |
+| — | `orchestration-suite.yml` | 总入口 + 接线断言（哪层该跑、哪层该跳过、输出是否跨界） |
+| — | `lint.yml` | actionlint（首次推送确认无告警后去掉 `continue-on-error` 转为阻断） |
+
+断言基础设施：
+
+```
+scripts/lib/assert.sh              # assert_eq / assert_match / assert_contains / record / assert_finish
+scripts/validate-workflows.py      # 零依赖离线自检（YAML 结构、uses/with/needs/outputs 接线）
+.github/actions/assert/action.yml  # composite 版断言（顺带验证 inputs/outputs 可读）
+```
+
+## 约定
+
+- **用例 ID 与矩阵一一对应**（`L3-05`），失败日志和 summary 都能直接定位到设计文档里的那一行。
+- **每个用例自己判定对错**，不靠人眼看日志；失败会打 `::error::` 注解并让 job 变红。
+- **`record` 是观测项**：语义有争议（社区说法不一）或依赖 runner 镜像的，先记录、不判定；
+  跑几次稳定后再固化成严格断言。
+- **不改被测语义**：为了验证"跳过传播"之类的行为，用例会故意让 job 被跳过或让步骤失败；
+  这些 job 的红色/灰色是**预期**的，整体结论看 suite 的 `report` job。
+
+## 已知边界
+
+- **自托管 ARC runner 目前不在线**，本套件按 hosted runner 设计；`deploy/` 与
+  `docs/arc-runner-setup.md` 保留但未参与流水线，双集群相关的
+  `verify-arc.yml.disabled` / `smoke.yml.disabled` 也保持停用（见下方"历史"）。
+- macOS 面只覆盖 bash 能跑的部分（断言库刻意写的 bash 3.2 兼容）；Windows 未纳入。
+- 分支/路径过滤（L1-01 / L1-02）无法在 workflow 内断言——"不触发"没有 run 可断言。
+  `l1-event-probe.yml` 里的 `branches: [main]` 就是被观察对象：往别的分支推一次，确认没有 run 出现。
+
+## 历史（ARC 阶段，已归档）
+
+这个仓库最初用于验证 GitHub Actions → [ARC](https://github.com/actions/actions-runner-controller)
+跨两个 k8s 集群按 `cluster:<name>` 标签路由。相关产物仍保留：
+
+- `deploy/runner-cluster-{1,2}.yaml` —— RunnerDeployment（固定 2 副本）
+- `scripts/setup-cluster.sh` —— 单集群 ARC 安装
+- `docs/arc-runner-setup.md` —— 集群侧安装手册
+- `.github/workflows/verify-arc.yml.disabled` / `smoke.yml.disabled` —— 停用状态
+
+> 注意：`smoke.yml.disabled` 里的"label 路由断言"读 `${RUNNER_LABELS}`，而 runner 从不注入该变量，
+> 那条断言必然失败。现在的 `l1-contexts.yml` 用 `runner.environment` 做权威判定，并把
+> `RUNNER_LABELS` 缺失变成一条显式观测项（L1-20i）。

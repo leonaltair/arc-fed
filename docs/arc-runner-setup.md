@@ -1,5 +1,10 @@
 # ARC runner setup (per cluster)
 
+> **状态：归档。** 两个集群的 runner 目前已下线，仓库的验证主线已切到
+> [`orchestration-test-matrix.md`](orchestration-test-matrix.md) 的 hosted 编排测试床。
+> 本文件与 `deploy/`、`scripts/setup-cluster.sh` 保留，供集群重新上线时使用；
+> `.github/workflows/verify-arc.yml.disabled` 与 `smoke.yml.disabled` 处于停用状态。
+
 Everything here is applied **inside each cluster's k8s context** — it is *not*
 part of the Actions workflow. Repeat the whole sequence for `cluster-1` and
 `cluster-2`; the two clusters are fully independent (separate controller,

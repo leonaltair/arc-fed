@@ -1,0 +1,61 @@
+name: Assert
+description: >
+  Compare expected/actual inside a composite action, append a markdown row to the
+  job summary, and fail the step on mismatch. Used by the orchestration suite to
+  prove that composite actions can read inputs, write outputs and annotate runs.
+
+inputs:
+  case:
+    description: Case id, e.g. L1-19
+    required: true
+  expected:
+    description: Expected value
+    required: true
+  actual:
+    description: Actual value
+    required: true
+  mode:
+    description: "eq | ne | contains"
+    required: false
+    default: eq
+
+outputs:
+  result:
+    description: PASS or FAIL
+    value: ${{ steps.check.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - name: Assert
+      id: check
+      shell: bash
+      env:
+        CASE_ID: ${{ inputs.case }}
+        EXPECTED: ${{ inputs.expected }}
+        ACTUAL: ${{ inputs.actual }}
+        MODE: ${{ inputs.mode }}
+      run: |
+        status=0
+        case "${MODE}" in
+          eq)       [ "${EXPECTED}" = "${ACTUAL}" ] || status=1 ;;
+          ne)       [ "${EXPECTED}" != "${ACTUAL}" ] || status=1 ;;
+          contains) case "${ACTUAL}" in
+                      *"${EXPECTED}"*) ;;
+                      *) status=1 ;;
+                    esac ;;
+          *) echo "::error::-unknown assert mode '${MODE}'"; status=1 ;;
+        esac
+
+        if [ "${status}" -eq 0 ]; then
+          printf '| `%s` | %s | %s | PASS |\n' \
+            "${CASE_ID}" "${EXPECTED}" "${ACTUAL}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "result=PASS" >> "${GITHUB_OUTPUT}"
+          echo "[${CASE_ID}][PASS] composite action: ${EXPECTED}"
+        else
+          printf '| `%s` | %s | %s | **FAIL** |\n' \
+            "${CASE_ID}" "${EXPECTED}" "${ACTUAL}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "result=FAIL" >> "${GITHUB_OUTPUT}"
+          echo "::error title=${CASE_ID}::composite assert expected '${EXPECTED}' got '${ACTUAL}'"
+          exit 1
+        fi

@@ -5,3 +5,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# python bytecode from scripts/validate-workflows.py
+__pycache__/
+*.pyc

@@ -1,0 +1,230 @@
+name: Orchestration suite
+
+# Single entry point for the Actions orchestration testbed.
+#
+#   gh workflow run orchestration-suite.yml -f level=all -f surface=ubuntu
+#
+# Every layer is a reusable workflow; the `report` job asserts the *wiring*
+# (which jobs should have run, which values crossed which boundary), so a green
+# run means every case in docs/orchestration-test-matrix.md behaved as documented.
+#
+# Surface: `ubuntu` is the default. `macos` re-runs the same semantics on a
+# different runner image (bash 3.2, BSD tools) and is billed at 10x.
+# Windows is intentionally out of scope: the assertion helpers are bash.
+
+run-name: "orchestration · level=${{ inputs.level }} · surface=${{ inputs.surface }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Which layer(s) to run
+        type: choice
+        options: [all, L1, L2, L3]
+        default: all
+      surface:
+        description: Execution surface
+        type: choice
+        options: [ubuntu, macos]
+        default: ubuntu
+      scenario:
+        description: Free-text label recorded in the summary (fine-grained filtering is P2)
+        type: string
+        default: ""
+      flag:
+        description: Boolean input; flip it to cover both branches of L1-05
+        type: boolean
+        default: true
+      mode:
+        description: Choice input (always a string)
+        type: choice
+        options: [fast, full]
+        default: fast
+      env_name:
+        description: Environment-typed input (a name, not a real environment)
+        type: environment
+        default: staging
+      count:
+        description: String input that looks like a number (typing demo)
+        type: string
+        default: "7"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Also the live demo of L5-09: a new dispatch on the same ref cancels the old run.
+  group: orchestration-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # L1 dispatch-input typing. This must run in the *entry* workflow: inside a
+  # reusable workflow the `inputs` context holds the workflow_call inputs, not
+  # the workflow_dispatch inputs.
+  # ---------------------------------------------------------------------------
+  dispatch_inputs:
+    name: L1 dispatch input typing
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert dispatch input typing
+        shell: bash
+        env:
+          FLAG_JSON: ${{ toJSON(inputs.flag) }}
+          EV_FLAG_JSON: ${{ toJSON(github.event.inputs.flag) }}
+          FLAG_TYPED_EQ: ${{ inputs.flag == true }}
+          EV_FLAG_TYPED_EQ: ${{ github.event.inputs.flag == true }}
+          MODE: ${{ inputs.mode }}
+          ENV_NAME: ${{ inputs.env_name }}
+          COUNT_JSON: ${{ toJSON(inputs.count) }}
+          SCENARIO: ${{ inputs.scenario }}
+          MISSING_INPUT: ${{ github.event.inputs.does_not_exist }}
+          EV_NAME: ${{ github.event_name }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L1 触发输入类型（${{ inputs.surface }}）"
+
+          # boolean 输入：inputs 上下文保留 boolean，toJSON 后是裸 true/false
+          assert_match L1-04a '^(true|false)$' "$FLAG_JSON"
+          # github.event.inputs 是调度载荷的字符串副本，toJSON 后带引号
+          assert_match L1-04b '^"(true|false)"$' "$EV_FLAG_JSON"
+
+          # 类型守恒：boolean 与 true 直接比较成立（预期值随输入翻转）
+          want_typed=true
+          if [ "$FLAG_JSON" = "false" ]; then want_typed=false; fi
+          assert_eq L1-05a "$want_typed" "$FLAG_TYPED_EQ"
+          # 字符串 'true' 与 boolean true 比较要经过数字转换（NaN），先记录现象
+          record L1-04c "github.event.inputs.flag == true" "$EV_FLAG_TYPED_EQ"
+
+          # choice / environment / string 都是字符串
+          assert_match    L1-04d '^(fast|full)$' "$MODE"
+          assert_nonempty L1-04e "$ENV_NAME"
+          assert_match    L1-04f '^"[0-9]+"$' "$COUNT_JSON" "string 输入即使像数字也是字符串"
+
+          # 未提供的输入求值为空串（scenario 有默认值，只记录）
+          record L1-18a "scenario 输入" "${SCENARIO:-<empty>}"
+          assert_empty L1-18b "${MISSING_INPUT:-}" "不存在的输入不报错"
+
+          assert_eq L1-03b workflow_dispatch "$EV_NAME"
+
+          assert_finish "L1 dispatch inputs"
+
+  # ---------------------------------------------------------------------------
+  # L1-05: a job-level `if` driven by a typed boolean input.
+  # ---------------------------------------------------------------------------
+  flag_true:
+    name: "L1-05 gate: inputs.flag == true"
+    if: inputs.flag == true
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - run: echo "inputs.flag is true, this job ran as expected"
+
+  flag_false:
+    name: "L1-05 gate: inputs.flag == false"
+    if: inputs.flag == false
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - run: echo "inputs.flag is false, this job ran as expected"
+
+  # ---------------------------------------------------------------------------
+  # Layers. Each is skipped when it is not selected, which the report asserts.
+  # ---------------------------------------------------------------------------
+  l1:
+    name: L1 · triggers and contexts
+    if: inputs.level == 'all' || inputs.level == 'L1'
+    uses: ./.github/workflows/l1-contexts.yml
+    with:
+      surface: ${{ inputs.surface }}
+      retries: 3
+
+  l2:
+    name: L2 · expressions
+    if: inputs.level == 'all' || inputs.level == 'L2'
+    uses: ./.github/workflows/l2-expressions.yml
+    with:
+      surface: ${{ inputs.surface }}
+
+  l3:
+    name: L3 · needs and outputs
+    if: inputs.level == 'all' || inputs.level == 'L3'
+    uses: ./.github/workflows/l3-needs-outputs.yml
+    with:
+      surface: ${{ inputs.surface }}
+
+  # ---------------------------------------------------------------------------
+  # Report: asserts the wiring, not the individual cases.
+  # ---------------------------------------------------------------------------
+  report:
+    name: Suite report
+    needs: [dispatch_inputs, flag_true, flag_false, l1, l2, l3]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert suite wiring
+        shell: bash
+        env:
+          LEVEL: ${{ inputs.level }}
+          FLAG: ${{ inputs.flag }}
+          SURFACE: ${{ inputs.surface }}
+          SCENARIO: ${{ inputs.scenario }}
+          R_DISPATCH: ${{ needs.dispatch_inputs.result }}
+          R_FLAG_TRUE: ${{ needs.flag_true.result }}
+          R_FLAG_FALSE: ${{ needs.flag_false.result }}
+          R_L1: ${{ needs.l1.result }}
+          R_L2: ${{ needs.l2.result }}
+          R_L3: ${{ needs.l3.result }}
+          L1_SURFACE: ${{ needs.l1.outputs.surface }}
+          L3_FLAG: ${{ needs.l3.outputs.flag }}
+          L3_MULTI: ${{ needs.l3.outputs.multi }}
+          L3_JSON: ${{ needs.l3.outputs.json }}
+          L3_EMPTY: ${{ needs.l3.outputs.empty }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "套件接线 · level=${LEVEL} surface=${SURFACE} scenario=${SCENARIO:-<empty>}"
+
+          # 入口 job 与布尔门控
+          assert_eq L0-01 success "$R_DISPATCH"
+
+          want_true=success
+          want_false=skipped
+          if [ "$FLAG" = "false" ]; then
+            want_true=skipped
+            want_false=success
+          fi
+          assert_eq L1-05b "$want_true"  "$R_FLAG_TRUE"
+          assert_eq L1-05c "$want_false" "$R_FLAG_FALSE"
+
+          # 层级开关：未选中的层必须被跳过，而不是失败
+          want_l1=success; want_l2=success; want_l3=success
+          case "$LEVEL" in
+            L1) want_l1=success; want_l2=skipped; want_l3=skipped ;;
+            L2) want_l1=skipped; want_l2=success; want_l3=skipped ;;
+            L3) want_l1=skipped; want_l2=skipped; want_l3=success ;;
+          esac
+          assert_eq L0-02 "$want_l1" "$R_L1"
+          assert_eq L0-03 "$want_l2" "$R_L2"
+          assert_eq L0-04 "$want_l3" "$R_L3"
+
+          # 跨 workflow 输出（L3-17）：只有 L3 真的跑过才有值
+          if [ "$want_l3" = "success" ]; then
+            assert_eq       L3-17a true   "$L3_FLAG"
+            assert_eq       L3-17b 2      "$(printf '%s\n' "$L3_MULTI" | wc -l | tr -d ' ')"
+            assert_contains L3-17c "$L3_MULTI" "line2"
+            assert_contains L3-17d "$L3_JSON" '"b":[10,20]'
+            assert_empty    L3-17e "$L3_EMPTY"
+          fi
+
+          # 跨 workflow 输出（L1）：surface 原样穿过 workflow 边界
+          if [ "$want_l1" = "success" ]; then
+            assert_eq L0-05 "$SURFACE" "$L1_SURFACE"
+          fi
+
+          assert_finish "suite wiring"

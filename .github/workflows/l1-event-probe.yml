@@ -1,0 +1,107 @@
+name: L1 · Event probe
+
+# Contexts that only exist for events other than workflow_dispatch can't be
+# asserted from the suite. This workflow fires on those events and asserts the
+# shape of the payload *at the moment the event happens*, so L1-01 / L1-06b /
+# L1-07 / L1-08 / L1-09 / L1-10 / L1-12 / L1-15 get real coverage for free.
+#
+# Note on filters (L1-01 / L1-02): the only evidence for a filter working is a
+# run that *doesn't* exist, so it can't be asserted in-workflow. `branches: [main]`
+# below is the filter under observation; push to another branch and confirm no
+# run appears. Path filters are documented in docs/orchestration-test-matrix.md.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: "L1 event shape (${{ github.event_name }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert event-specific contexts
+        shell: bash
+        env:
+          EV: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          CRON: ${{ github.event.schedule }}
+          PR_NUMBER: ${{ github.event.number }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_FORK: ${{ github.event.pull_request.head.repo.fork }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          HAS_CI_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:run') }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L1 事件形态 · ${EV}"
+
+          assert_match L1-01a '^(push|pull_request|schedule|workflow_dispatch)$' "$EV"
+          assert_match L1-01b '^(branch|tag)$' "$REF_TYPE"
+          if [ "$EV" != "schedule" ]; then
+            assert_empty L1-02a "${CRON:-}" "非 schedule 事件下 event.schedule 为空"
+          fi
+
+          case "$EV" in
+            push)
+              # branches: [main] + tags: ['v*.*.*'] —— 两者只会命中其一
+              if [ "$REF_TYPE" = "tag" ]; then
+                assert_match L1-06b '^v[0-9]+\.[0-9]+\.[0-9]+$' "$REF_NAME"
+                assert_eq    L1-06c "refs/tags/${REF_NAME}" "$REF"
+              else
+                assert_eq    L1-01d main "$REF_NAME"
+                assert_eq    L1-06d "refs/heads/${REF_NAME}" "$REF"
+              fi
+              assert_empty   L1-07a "$HEAD_REF"
+              assert_empty   L1-07b "$BASE_REF"
+              assert_nonempty L1-01e "$GITHUB_SHA"
+              ;;
+
+            pull_request)
+              # PR 事件下 ref 是合并 ref，ref_name 是 <number>/merge
+              assert_eq    L1-08a "refs/pull/${PR_NUMBER}/merge" "$REF"
+              assert_match L1-08b '^[0-9]+/merge$' "$REF_NAME"
+              assert_match L1-08c '^(opened|synchronize|reopened|ready_for_review)$' "$ACTION"
+              assert_nonempty L1-07c "$HEAD_REF"
+              assert_nonempty L1-07d "$BASE_REF"
+              assert_match L1-09a '^(true|false)$' "$PR_DRAFT"
+              assert_match L1-09b '^(true|false)$' "$PR_FORK"
+              assert_nonempty L1-10a "${PR_NUMBER:-}"
+              # 标签门禁的取值取决于仓库标签，只记录不判定
+              record L1-10b "labels" "${PR_LABELS:-<none>}"
+              record L1-10c "contains(labels,'ci:run')" "$HAS_CI_LABEL"
+              ;;
+
+            schedule)
+              assert_eq    L1-12b '17 3 * * *' "$CRON"
+              assert_eq    L1-12c main "$REF_NAME" "schedule 永远跑默认分支"
+              assert_empty L1-07e "$HEAD_REF"
+              ;;
+
+            workflow_dispatch)
+              # 手动触发：ref 取决于发起时选择的分支
+              record L1-14a "dispatch ref" "$REF"
+              ;;
+
+            *)
+              echo "::error::unexpected event ${EV}"
+              exit 1
+              ;;
+          esac
+
+          assert_finish "L1 event probe"

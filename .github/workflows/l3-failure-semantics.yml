@@ -1,0 +1,91 @@
+name: L3 · Failure semantics (run result is expected to be FAILURE)
+
+# ⚠️  This workflow is expected to end in a FAILED run. That is the PASS condition.
+#
+# Real failure() / needs.result == 'failure' propagation cannot be simulated with
+# continue-on-error (a tolerated failure becomes `success`), so this workflow lets
+# a job fail for real and then asserts the consequences from downstream jobs.
+#
+# Read the job summary of `only_on_failure` and `always_after` — if those jobs are
+# green and their tables say PASS, the semantics matched. The red run itself is
+# produced by `will_fail` on purpose.
+#
+# Keep this out of the suite: one permanently-red run per dispatch is the price of
+# testing real failure propagation.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  will_fail:
+    name: L3-N will fail on purpose
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Intentional failure
+        shell: bash
+        run: |
+          echo "::error title=L3-N00::intentional failure for failure() semantics"
+          exit 1
+
+  downstream_default:
+    name: L3-N05 default downstream of a failed job
+    needs: [will_fail]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "::error::a failed dependency must skip this job"
+          exit 1
+
+  only_on_failure:
+    name: L3-N failure() gate
+    needs: [will_fail]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert failure propagation
+        shell: bash
+        env:
+          UPSTREAM: ${{ needs.will_fail.result }}
+          FAILURE_TRUE: ${{ failure() }}
+          SUCCESS_FALSE: ${{ success() }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 负向 · failure() 传播"
+
+          assert_eq L3-N01 failure "$UPSTREAM"
+          assert_eq L3-N02 true    "$FAILURE_TRUE"
+          assert_eq L3-N03 false   "$SUCCESS_FALSE"
+
+          assert_finish "L3 failure gate"
+
+  always_after:
+    name: L3-N always() after failure
+    needs: [will_fail, downstream_default]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert skip propagation from a failed job
+        shell: bash
+        env:
+          FAILED: ${{ needs.will_fail.result }}
+          DOWNSTREAM: ${{ needs.downstream_default.result }}
+          ALWAYS_TRUE: ${{ always() }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 负向 · always() 与跳过传播"
+
+          assert_eq L3-N04 failure "$FAILED"
+          # 上游失败时，没有 if 的下游是 skipped（不是 failure）
+          assert_eq L3-N05 skipped "$DOWNSTREAM"
+          assert_eq L3-N06 true    "$ALWAYS_TRUE"
+
+          assert_finish "L3 always"

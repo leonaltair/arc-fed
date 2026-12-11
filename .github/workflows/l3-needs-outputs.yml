@@ -1,0 +1,430 @@
+name: L3 · Needs, outputs and job results
+
+# Reusable workflow: the core of the suite.
+#
+# It builds a small DAG and pins down how job results, outputs and skip-propagation
+# actually behave — the part of Actions orchestration that bites most often.
+#
+# Cases that need a *genuinely* failed job (real failure() propagation) can't live
+# here without turning the suite red; they are in l3-failure-semantics.yml.
+
+on:
+  workflow_call:
+    inputs:
+      surface:
+        description: Execution surface (ubuntu | macos)
+        required: true
+        type: string
+    outputs:
+      flag:
+        description: Last value of the `flag` job output, proving cross-workflow wiring
+        value: ${{ jobs.produce.outputs.flag }}
+      multi:
+        description: Multi-line job output, proves newlines survive the workflow boundary
+        value: ${{ jobs.produce.outputs.multi }}
+      json:
+        description: JSON job output
+        value: ${{ jobs.produce.outputs.json }}
+      empty:
+        description: Deliberately empty job output
+        value: ${{ jobs.produce.outputs.empty }}
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Producer: emits every shape of job output we care about.
+  # ---------------------------------------------------------------------------
+  produce:
+    name: "L3 produce outputs (${{ inputs.surface }})"
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      flag: ${{ steps.emit.outputs.flag }}
+      zero: ${{ steps.emit.outputs.zero }}
+      empty: ${{ steps.emit.outputs.empty }}
+      multi: ${{ steps.emit.outputs.multi }}
+      json: ${{ steps.emit.outputs.json }}
+      absent: ${{ steps.emit.outputs.absent }}
+    steps:
+      - name: Emit job outputs
+        id: emit
+        shell: bash
+        run: |
+          {
+            printf 'flag=true\n'
+            printf 'zero=0\n'
+            printf 'empty=\n'
+            printf 'multi<<__L3_EOF__\nline1\nline2\n__L3_EOF__\n'
+            printf 'json={"a":1,"b":[10,20]}\n'
+          } >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/checkout@v4
+
+      - name: Read outputs back inside the same job
+        shell: bash
+        env:
+          O_FLAG: ${{ steps.emit.outputs.flag }}
+          O_MULTI: ${{ steps.emit.outputs.multi }}
+          O_ABSENT: ${{ steps.emit.outputs.absent }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 输出（同一 job 内回读）"
+
+          assert_eq       L3-01a true "$O_FLAG"
+          assert_eq       L3-11a 2    "$(printf '%s\n' "$O_MULTI" | wc -l | tr -d ' ')"
+          assert_contains L3-11b "$O_MULTI" "line2"
+          # 键不存在时返回空串，不报错
+          assert_empty    L3-14a "$O_ABSENT"
+
+          assert_finish "L3 readback"
+
+  # ---------------------------------------------------------------------------
+  # Consumers gated by producer outputs.
+  # ---------------------------------------------------------------------------
+  consume_outputs:
+    name: L3 output-driven if
+    needs: produce
+    if: needs.produce.outputs.flag == 'true'
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert the output that drove this job
+        shell: bash
+        env:
+          FLAG: ${{ needs.produce.outputs.flag }}
+          FLAG_EQ: ${{ needs.produce.outputs.flag == 'true' }}
+          ZERO_EQ_NUM: ${{ needs.produce.outputs.zero == 0 }}
+          ZERO_EQ_EMPTY: ${{ needs.produce.outputs.zero == '' }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 用上游输出控制下游"
+
+          assert_eq L3-03a true "$FLAG"
+          assert_eq L3-03b true "$FLAG_EQ" "字符串与字符串比较"
+          # 一侧是数字时会把另一侧转成数字，所以 '0' == 0 为真
+          assert_eq L3-02a true "$ZERO_EQ_NUM" "隐式类型转换"
+          assert_eq L3-02b false "$ZERO_EQ_EMPTY"
+
+          assert_finish "L3 output if"
+
+  consume_truthy_zero:
+    name: L3 truthiness of '0'
+    needs: produce
+    # 输出永远是字符串，'0' 是非空字符串 -> 真值。若本 job 被跳过，
+    # 说明实际语义是「数字 0 为假」，请把 aggregate 里的预期改为 skipped。
+    if: needs.produce.outputs.zero
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert the string value
+        shell: bash
+        env:
+          ZERO: ${{ needs.produce.outputs.zero }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 字符串真值性"
+          assert_eq L3-03c '0' "$ZERO"
+          assert_finish "L3 truthiness"
+
+  consume_empty_skips:
+    name: L3 empty output skips the job
+    needs: produce
+    # 空字符串是假值 -> 本 job 预期被跳过（由 aggregate 断言 result == skipped）
+    if: needs.produce.outputs.empty
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "::error::should never run - empty output is falsy"
+          exit 1
+
+  consume_payload:
+    name: L3 multiline and JSON payloads
+    needs: produce
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert payload survival across the job boundary
+        shell: bash
+        env:
+          MULTI: ${{ needs.produce.outputs.multi }}
+          JSON_OUT: ${{ needs.produce.outputs.json }}
+          JSON_A: ${{ fromJSON(needs.produce.outputs.json).a }}
+          JSON_B1: ${{ fromJSON(needs.produce.outputs.json).b[1] }}
+          EMPTY: ${{ needs.produce.outputs.empty }}
+          EMPTY_OR_DEFAULT: ${{ needs.produce.outputs.empty || 'fallback' }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 负载形态"
+
+          assert_eq       L3-11c 2 "$(printf '%s\n' "$MULTI" | wc -l | tr -d ' ')"
+          assert_contains L3-12a "$JSON_OUT" '"b":[10,20]'
+          assert_eq       L3-12b 20 "$JSON_B1"
+          assert_eq       L3-12c 1  "$JSON_A"
+          assert_empty    L3-14b "$EMPTY" "上游显式写入空值"
+          assert_eq       L3-13a fallback "$EMPTY_OR_DEFAULT" "空串走兜底"
+
+          assert_finish "L3 payloads"
+
+  # ---------------------------------------------------------------------------
+  # Skip propagation and status functions.
+  # ---------------------------------------------------------------------------
+  skip_source:
+    name: L3 source that is skipped
+    if: false
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "::error::if: false must never run"
+          exit 1
+
+  downstream_of_skipped:
+    name: L3 downstream without if (expects skipped)
+    needs: [skip_source]
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "::error::a skipped dependency must skip this job"
+          exit 1
+
+  downstream_always:
+    name: L3 downstream with always()
+    needs: [skip_source]
+    if: always()
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert skipped upstream is observable
+        shell: bash
+        env:
+          UPSTREAM: ${{ needs.skip_source.result }}
+          ALWAYS: ${{ always() }}
+          NOT_CANCELLED: ${{ !cancelled() }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 跳过传播"
+
+          assert_eq L3-06a skipped "$UPSTREAM"
+          assert_eq L3-06b true    "$ALWAYS"
+          assert_eq L3-08a true    "$NOT_CANCELLED" "未被取消时为真"
+          assert_match L3-04c '^(success|failure|cancelled|skipped)$' "$UPSTREAM"
+
+          assert_finish "L3 always"
+
+  downstream_not_cancelled:
+    name: L3 downstream with !cancelled()
+    needs: [skip_source]
+    # 注意：YAML 里 if 以 ! 开头必须加引号，这里用表达式形式规避
+    if: ${{ !cancelled() }}
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - run: echo "L3-08b ran because !cancelled() is true even when the dependency was skipped"
+
+  downstream_on_failure:
+    name: L3 downstream with failure() (expects skipped)
+    needs: [skip_source]
+    if: failure()
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "::error::failure() must be false when the dependency was only skipped"
+          exit 1
+
+  # ---------------------------------------------------------------------------
+  # continue-on-error: step level vs job level.
+  # ---------------------------------------------------------------------------
+  step_continue_on_error:
+    name: L3 step-level continue-on-error
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - name: Intentional step failure (tolerated)
+        id: failing
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "this step fails on purpose"
+          exit 1
+
+      - name: Probe whether failure() still fires
+        if: failure()
+        shell: bash
+        run: echo "ran" > "${RUNNER_TEMP}/l3_coe_failure_probe"
+
+      - uses: actions/checkout@v4
+
+      - name: Evaluate outcome, conclusion and the probe
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.failing.outcome }}
+          CONCLUSION: ${{ steps.failing.conclusion }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 步骤级 continue-on-error"
+
+          assert_eq L3-09a failure "$OUTCOME" "outcome 记录真实结果"
+          assert_eq L3-09b success "$CONCLUSION" "conclusion 记录被容忍后的结果"
+
+          probed=no
+          if [ -f "${RUNNER_TEMP}/l3_coe_failure_probe" ]; then probed=yes; fi
+          record L3-09c "continue-on-error 之后 failure() 是否触发" "$probed"
+
+          assert_finish "L3 step coe"
+
+  job_continue_on_error:
+    name: L3 job-level continue-on-error (expected red job, green run)
+    continue-on-error: true
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - name: Intentional job failure (tolerated)
+        shell: bash
+        run: |
+          echo "this job fails on purpose"
+          exit 1
+
+  after_job_coe:
+    name: L3 needs result after a tolerated job failure
+    needs: [job_continue_on_error]
+    if: always()
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: job-level continue-on-error makes needs.result success
+        shell: bash
+        env:
+          COE_RESULT: ${{ needs.job_continue_on_error.result }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 job 级 continue-on-error"
+
+          # job 本身失败（红灯），但因为 continue-on-error，run 不失败，且 needs 看到 success
+          assert_eq L3-10a success "$COE_RESULT"
+
+          assert_finish "L3 job coe"
+
+  # ---------------------------------------------------------------------------
+  # A job output can drive a dynamic matrix (the setup -> fanout pattern).
+  # ---------------------------------------------------------------------------
+  setup_matrix:
+    name: L3 dynamic matrix setup
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.dyn.outputs.matrix }}
+    steps:
+      - name: Emit a matrix definition
+        id: dyn
+        shell: bash
+        run: |
+          printf 'matrix={"include":[{"shard":1},{"shard":2}]}\n' >> "${GITHUB_OUTPUT}"
+
+  fanout:
+    name: "L3 fanout shard ${{ matrix.shard }}"
+    needs: [setup_matrix]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup_matrix.outputs.matrix) }}
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - name: Assert the leg came from the upstream output
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          case "${SHARD}" in
+            1|2) echo "L3-18a PASS shard=${SHARD}" ;;
+            *)   echo "::error::L3-18a unexpected shard '${SHARD}'"; exit 1 ;;
+          esac
+
+  # ---------------------------------------------------------------------------
+  # Aggregator: turns job results into assertions.
+  # ---------------------------------------------------------------------------
+  aggregate:
+    name: L3 aggregate results
+    needs:
+      - produce
+      - consume_outputs
+      - consume_truthy_zero
+      - consume_empty_skips
+      - consume_payload
+      - downstream_of_skipped
+      - downstream_always
+      - downstream_not_cancelled
+      - downstream_on_failure
+      - step_continue_on_error
+      - job_continue_on_error
+      - after_job_coe
+      - fanout
+    if: always()
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert the whole DAG
+        shell: bash
+        env:
+          R_PRODUCE: ${{ needs.produce.result }}
+          R_CONSUME_OUTPUTS: ${{ needs.consume_outputs.result }}
+          R_CONSUME_ZERO: ${{ needs.consume_truthy_zero.result }}
+          R_CONSUME_EMPTY: ${{ needs.consume_empty_skips.result }}
+          R_CONSUME_PAYLOAD: ${{ needs.consume_payload.result }}
+          R_DOWNSTREAM_SKIPPED: ${{ needs.downstream_of_skipped.result }}
+          R_DOWNSTREAM_ALWAYS: ${{ needs.downstream_always.result }}
+          R_DOWNSTREAM_NOT_CANCELLED: ${{ needs.downstream_not_cancelled.result }}
+          R_DOWNSTREAM_FAILURE: ${{ needs.downstream_on_failure.result }}
+          R_STEP_COE: ${{ needs.step_continue_on_error.result }}
+          R_JOB_COE: ${{ needs.job_continue_on_error.result }}
+          R_AFTER_COE: ${{ needs.after_job_coe.result }}
+          R_FANOUT: ${{ needs.fanout.result }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L3 DAG 结果汇总"
+
+          assert_eq L3-04a success "$R_PRODUCE"
+          assert_eq L3-04b success "$R_CONSUME_OUTPUTS"
+          assert_eq L3-04d success "$R_CONSUME_PAYLOAD"
+
+          # 输出驱动：'0' 是非空字符串 -> 真值，job 应当执行
+          assert_eq L3-03d success "$R_CONSUME_ZERO"
+
+          # 空输出 -> 假值，job 应当被跳过
+          assert_eq L3-05b skipped "$R_CONSUME_EMPTY"
+
+          # 上游被跳过 -> 下游默认跳过（不是失败）
+          assert_eq L3-05a skipped "$R_DOWNSTREAM_SKIPPED"
+          assert_eq L3-07a skipped "$R_DOWNSTREAM_FAILURE"
+
+          # 显式 always() / !cancelled() 才能突破跳过传播
+          assert_eq L3-06c success "$R_DOWNSTREAM_ALWAYS"
+          assert_eq L3-08b success "$R_DOWNSTREAM_NOT_CANCELLED"
+
+          # continue-on-error 对 job 结果的影响
+          assert_eq L3-09d success "$R_STEP_COE"
+          assert_eq L3-10b success "$R_JOB_COE"
+          assert_eq L3-10c success "$R_AFTER_COE"
+
+          # 动态矩阵的每个腿都成功
+          assert_eq L3-18b success "$R_FANOUT"
+
+          # 所有 needs 结果都必须落在合法枚举里
+          assert_match L3-04e '^(success|failure|cancelled|skipped)$' "$R_PRODUCE"
+          assert_match L3-04f '^(success|failure|cancelled|skipped)$' "$R_DOWNSTREAM_SKIPPED"
+
+          assert_finish "L3 aggregate"
