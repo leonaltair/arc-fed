@@ -119,6 +119,8 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+
       - name: Request and validate cloud-trust claims
         shell: bash
         run: node scripts/verify-oidc.mjs

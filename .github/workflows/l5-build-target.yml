@@ -63,4 +63,4 @@ jobs:
           set -euo pipefail
           node scripts/verify-build.mjs "downloaded/delivery/${TARGET}.json" "$TARGET" "$FINGERPRINT" "$DIGEST"
           printf 'digest=%s\n' "$DIGEST" >> "${GITHUB_OUTPUT}"
-          printf '| `%s` | nested output == artifact digest | PASS |\n' "$TARGET" >> "${GITHUB_STEP_SUMMARY}"
+          printf "| \`%s\` | nested output == artifact digest | PASS |\n" "$TARGET" >> "${GITHUB_STEP_SUMMARY}"

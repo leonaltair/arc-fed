@@ -3,7 +3,7 @@
 
 import net from 'node:net';
 
-if (!process.version.startsWith('22.')) throw new Error(`Expected Node 22 container, got ${process.version}`);
+if (!process.version.startsWith('v22.')) throw new Error(`Expected Node 22 container, got ${process.version}`);
 const host = process.env.REDIS_HOST || '127.0.0.1';
 const port = Number(process.env.REDIS_PORT || 6379);
 const key = `arc-fed:${process.env.GITHUB_RUN_ID}`;

@@ -20,7 +20,7 @@ for (const [key, expected] of Object.entries(checks)) {
     throw new Error(`${key}: expected '${expected}', got '${parcel[key]}'`);
   }
 }
-if (!parcel.actualNode.startsWith(`${parcel.requestedNode}.`)) {
+if (!parcel.actualNode.startsWith(`v${parcel.requestedNode}.`)) {
   throw new Error(`Requested Node ${parcel.requestedNode}, got ${parcel.actualNode}`);
 }
 console.log(`Verified ${parcel.target}: nested workflow output and artifact agree (${parcel.digest})`);
