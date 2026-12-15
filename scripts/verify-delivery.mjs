@@ -20,7 +20,9 @@ if (Number(required.EXPECTED_COUNT) !== expectedNames.length) {
   throw new Error('Expected count and target names disagree');
 }
 
-const deliveryDir = join(required.ARTIFACT_DIR, 'delivery');
+// upload-artifact uses the least common ancestor of `path` as the archive root.
+// Uploading `delivery/` therefore produces <target>.json, not delivery/<target>.json.
+const deliveryDir = required.ARTIFACT_DIR;
 let files = [];
 try {
   files = readdirSync(deliveryDir).filter((name) => name.endsWith('.json')).sort();

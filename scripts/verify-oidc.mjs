@@ -30,7 +30,9 @@ const workflowPrefix = `${process.env.GITHUB_REPOSITORY}/.github/workflows/l6-ru
 if (!claims.job_workflow_ref?.startsWith(workflowPrefix)) {
   throw new Error(`Unexpected job_workflow_ref: ${claims.job_workflow_ref}`);
 }
-if (!claims.sub?.includes(`repo:${process.env.GITHUB_REPOSITORY}:`)) {
+// GitHub may decorate sub with numeric owner/repository ids. Trust decisions should
+// use the structured claims above instead of hard-coding one historical sub format.
+if (!claims.sub?.startsWith('repo:') || !claims.sub.endsWith(`:ref:${claims.ref}`)) {
   throw new Error(`Unexpected subject: ${claims.sub}`);
 }
 console.log('OIDC token verified (signature verification belongs to the cloud provider).');

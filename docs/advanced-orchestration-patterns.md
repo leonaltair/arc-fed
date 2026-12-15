@@ -124,6 +124,8 @@ build:
 artifact v4 不可覆盖，所以“矩阵里同名上传”不是追加，而是冲突。`pattern + merge-multiple` 把多个
 独立产物合并到同一目录；随后脚本严格核对目标集合、重复项、run id 和 plan fingerprint，最后生成
 `release-manifest.json` 与 Job Summary。**汇总文件来自实际产物，而不是重新根据输入猜一遍结果。**
+另一个实测细节：上传 `delivery/` 时，least-common-ancestor 是 `delivery` 本身，所以归档内是
+`<target>.json`，不是 `delivery/<target>.json`；下载路径必须按归档根目录计算。
 
 ## 5. Concurrency：取消过期工作，还是串行化危险工作
 
@@ -191,15 +193,18 @@ container: node:22-bookworm
 services:
   redis:
     image: redis:7-alpine
-    ports: ['6379:6379']
     options: >-
       --health-cmd "redis-cli ping"
       --health-interval 10s --health-timeout 5s --health-retries 5
+env:
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
 ```
 
-健康检查保证 Redis 可用后 job 才开始；Node 22 job container 通过 `127.0.0.1:6379` 完成真实 SET/GET。
-这比打印 `docker ps` 更接近业务集成测试。Linux runner 的 job container 中服务通常经 localhost 访问；
-若步骤直接跑在 runner 上，端口映射与容器网络规则不同，迁移时不要照搬地址。
+健康检查保证 Redis 可用后 job 才开始；Node 22 job container 通过服务名 `redis:6379` 完成真实 SET/GET。
+这比打印 `docker ps` 更接近业务集成测试。**job 在 container 中时，服务位于同一 Docker bridge 网络，
+应使用 service label 作为主机名；job 直接跑在 runner 上时，才通过 `ports` 映射后的 localhost 访问。**
+首轮实验曾把两者混用，健康检查虽然通过，`127.0.0.1:6379` 仍返回 `ECONNREFUSED`。
 
 ## 8. OIDC：把“我是谁”交给云信任策略
 
@@ -215,7 +220,8 @@ permissions:
 
 job 请求 audience 为 `arc-fed-orchestration` 的 GitHub OIDC JWT，验证 `iss / aud / repository / ref /
 event_name / job_workflow_ref / sub`，令牌本身不打印。云侧可用这些 claims 限制“哪个仓库、哪个分支、
-哪个 workflow”能扮演角色。
+哪个 workflow”能扮演角色。实跑还发现 `sub` 可能插入仓库和所有者数字 ID；云信任策略应优先使用
+结构化 claims 或明确配置的 subject claim 模板，不要无条件硬编码旧式 `repo:owner/name:...` 全串。
 
 本例验证到**令牌签发和 trust claims**；签名验证及云端角色扮演应由云 provider 完成，没有云资源时不
 假装已验证。`id-token: write` 只表示可请求 OIDC token，不会自动获得任何云权限。
