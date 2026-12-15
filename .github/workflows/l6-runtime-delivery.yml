@@ -15,7 +15,7 @@ on:
         type: string
         default: v1
       expected_cache:
-        description: Expected cache transition (use unique keys for miss)
+        description: Expected cache transition (use a fresh namespace for miss)
         type: choice
         options: [any, miss, partial, hit]
         default: any

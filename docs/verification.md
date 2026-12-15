@@ -1,11 +1,36 @@
 # 真实运行验证记录
 
-本页只记录 GitHub hosted runner 上的真实结果；本地脚本检查不冒充 Actions 验证。
-新一轮运行完成后会在此补充 run 链接、输入与结论。
+验证日期：**2026-12-15**。以下均为 `main` 分支上的真实 GitHub Actions 运行，执行面为 GitHub-hosted
+Ubuntu（L4/L5 也支持选择 macOS，本轮未把 macOS 列为已验证）。本地脚本执行不冒充 Actions 验证。
 
-## 待验证项目
+## 最终通过记录
 
-- L4/L5：变更驱动动态矩阵、嵌套 reusable workflow、artifact fan-in。
-- L4：空动态矩阵。
-- L5：双 run 并发取消。
-- L6：cache miss / partial / hit、job + service containers、OIDC claims。
+| 范式 | 输入 / 观察点 | 真实 run | 结论 |
+|---|---|---|---|
+| actionlint + 本地调用接线校验 | 全部 workflow；required inputs、outputs、`needs` | [49439359411](https://github.com/leonaltair/arc-fed/actions/runs/49439359411) | **success** |
+| 变更驱动动态矩阵 + 三层 reusable + artifact fan-in | `change_set=all`；api/web/docs 三目标 | [49438097186](https://github.com/leonaltair/arc-fed/actions/runs/49438097186) | **success**；digest 与产物互证，生成发布清单 |
+| 全量 L1–L4 + 依赖影响分析 | `change_set=contracts`；只选择 api/web | [49438414140](https://github.com/leonaltair/arc-fed/actions/runs/49438414140) | **success**；L3 有一个按设计容忍的红 job，见下方说明 |
+| 空变更计划 | `change_set=unrelated`；0 个业务目标 | [49439156784](https://github.com/leonaltair/arc-fed/actions/runs/49439156784) | **success**；sentinel 被跳过，空清单和 outputs 正常越过 workflow 边界 |
+| concurrency 取消与替换 | 同 channel 双 run；先发 90s，再发 1s | [旧 run 49437591236](https://github.com/leonaltair/arc-fed/actions/runs/49437591236) / [新 run 49437613595](https://github.com/leonaltair/arc-fed/actions/runs/49437613595) | 旧 **cancelled**，新 **success**，由 `verify-concurrency.sh` 自动断言 |
+| cache cold miss | 新 namespace `proof-final-20261215`，version `a` | [49439164459](https://github.com/leonaltair/arc-fed/actions/runs/49439164459) | **success**；无 matched key，显式保存 |
+| cache partial restore | 同 namespace，version 改为 `b` | [49439359614](https://github.com/leonaltair/arc-fed/actions/runs/49439359614) | **success**；`cache-hit=false`，恢复 version `a` 后保存新 key |
+| cache exact hit | 同 namespace，version 仍为 `b` | [49439492808](https://github.com/leonaltair/arc-fed/actions/runs/49439492808) | **success**；matched key 等于主 key，保存步骤跳过 |
+| job container + service container + OIDC | Node 22 对 Redis 做 SET/GET；校验 OIDC trust claims | [49438419989](https://github.com/leonaltair/arc-fed/actions/runs/49438419989) | **success**；上述三轮 cache run 的 Redis/OIDC 也全部成功 |
+
+> 全量 suite 中 `L3 job-level continue-on-error` 是**故意失败但被容忍**的 job。GitHub run conclusion
+> 为 `success`，suite report 也通过；但 `gh run watch --exit-status` 会因为存在红 job 返回非零。
+> 自动化判断总套件时应读 run conclusion 和 report，不应只看这个 CLI 退出码。
+
+## 实跑修正过的直觉
+
+1. **空矩阵不等于安全 no-op**：原始 `include: []` 在本例使 reusable 调用失败；改为 sentinel + 条件跳过。
+2. **artifact 根目录**：上传 `delivery/` 后，归档内是 `<target>.json`，没有外层 `delivery/`。
+3. **容器网络**：job container 通过 `redis:6379` 访问 service，不是 localhost；localhost 首轮实测为
+   `ECONNREFUSED`。
+4. **OIDC subject**：`sub` 可能包含仓库/所有者数字 ID，不能硬编码旧式完整字符串。
+5. **cold cache**：已有 restore 前缀时，换 version 只能制造 partial；miss 需要新 namespace。
+6. **Node 版本**：`process.version` 形如 `v22.24.0`，比较时要包含 `v`。
+
+这些边界及业务选型已整理到
+[高级 Actions 编排范式](advanced-orchestration-patterns.md) 和
+[编排能力测试矩阵](orchestration-test-matrix.md)。
