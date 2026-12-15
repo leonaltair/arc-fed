@@ -20,13 +20,18 @@ on:
       level:
         description: Which layer(s) to run
         type: choice
-        options: [all, L1, L2, L3]
+        options: [all, L1, L2, L3, L4]
         default: all
       surface:
         description: Execution surface
         type: choice
         options: [ubuntu, macos]
         default: ubuntu
+      change_set:
+        description: L4 changed-file fixture; unrelated also proves the empty-matrix path
+        type: choice
+        options: [all, contracts, docs, unrelated]
+        default: all
       scenario:
         description: Free-text label recorded in the summary (fine-grained filtering is P2)
         type: string
@@ -161,12 +166,20 @@ jobs:
     with:
       surface: ${{ inputs.surface }}
 
+  l4:
+    name: L4/L5 · dynamic matrix and nested reusable delivery
+    if: inputs.level == 'all' || inputs.level == 'L4'
+    uses: ./.github/workflows/l4-dynamic-matrix.yml
+    with:
+      surface: ${{ inputs.surface }}
+      change_set: ${{ inputs.change_set }}
+
   # ---------------------------------------------------------------------------
   # Report: asserts the wiring, not the individual cases.
   # ---------------------------------------------------------------------------
   report:
     name: Suite report
-    needs: [dispatch_inputs, flag_true, flag_false, l1, l2, l3]
+    needs: [dispatch_inputs, flag_true, flag_false, l1, l2, l3, l4]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -186,11 +199,16 @@ jobs:
           R_L1: ${{ needs.l1.result }}
           R_L2: ${{ needs.l2.result }}
           R_L3: ${{ needs.l3.result }}
+          R_L4: ${{ needs.l4.result }}
           L1_SURFACE: ${{ needs.l1.outputs.surface }}
           L3_FLAG: ${{ needs.l3.outputs.flag }}
           L3_MULTI: ${{ needs.l3.outputs.multi }}
           L3_JSON: ${{ needs.l3.outputs.json }}
           L3_EMPTY: ${{ needs.l3.outputs.empty }}
+          L4_COUNT: ${{ needs.l4.outputs.target_count }}
+          L4_FINGERPRINT: ${{ needs.l4.outputs.fingerprint }}
+          L4_MANIFEST: ${{ needs.l4.outputs.manifest }}
+          CHANGE_SET: ${{ inputs.change_set }}
         run: |
           . scripts/lib/assert.sh
           suite_header "套件接线 · level=${LEVEL} surface=${SURFACE} scenario=${SCENARIO:-<empty>}"
@@ -208,15 +226,30 @@ jobs:
           assert_eq L1-05c "$want_false" "$R_FLAG_FALSE"
 
           # 层级开关：未选中的层必须被跳过，而不是失败
-          want_l1=success; want_l2=success; want_l3=success
+          want_l1=success; want_l2=success; want_l3=success; want_l4=success
           case "$LEVEL" in
-            L1) want_l1=success; want_l2=skipped; want_l3=skipped ;;
-            L2) want_l1=skipped; want_l2=success; want_l3=skipped ;;
-            L3) want_l1=skipped; want_l2=skipped; want_l3=success ;;
+            L1) want_l1=success; want_l2=skipped; want_l3=skipped; want_l4=skipped ;;
+            L2) want_l1=skipped; want_l2=success; want_l3=skipped; want_l4=skipped ;;
+            L3) want_l1=skipped; want_l2=skipped; want_l3=success; want_l4=skipped ;;
+            L4) want_l1=skipped; want_l2=skipped; want_l3=skipped; want_l4=success ;;
           esac
           assert_eq L0-02 "$want_l1" "$R_L1"
           assert_eq L0-03 "$want_l2" "$R_L2"
           assert_eq L0-04 "$want_l3" "$R_L3"
+          assert_eq L0-06 "$want_l4" "$R_L4"
+
+          if [ "$want_l4" = "success" ]; then
+            case "$CHANGE_SET" in
+              all) expected_l4_count=3 ;;
+              contracts) expected_l4_count=2 ;;
+              docs) expected_l4_count=1 ;;
+              unrelated) expected_l4_count=0 ;;
+            esac
+            assert_eq L4-08b "$expected_l4_count" "$L4_COUNT"
+            assert_match L4-08c '^[0-9a-f]{64}$' "$L4_FINGERPRINT"
+            assert_contains L5-02 "$L4_MANIFEST" '"planFingerprint"'
+            assert_contains L5-04 "$L4_MANIFEST" '"schemaVersion":1'
+          fi
 
           # 跨 workflow 输出（L3-17）：只有 L3 真的跑过才有值
           if [ "$want_l3" = "success" ]; then

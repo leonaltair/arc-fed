@@ -3,12 +3,13 @@
 GitHub Actions **编排特性测试床**：把社区里从初级到高级的 pipeline 编排用法，
 变成可以自动断言的用例，跑在 GitHub 托管 runner 上，绿=语义符合预期，红=发现差异。
 
-设计蓝图与完整用例矩阵：[`docs/orchestration-test-matrix.md`](docs/orchestration-test-matrix.md)。
+设计蓝图与基础用例矩阵：[`docs/orchestration-test-matrix.md`](docs/orchestration-test-matrix.md)。
+业务编排范式与选型指南：[`docs/advanced-orchestration-patterns.md`](docs/advanced-orchestration-patterns.md)。
 
 ## 快速开始
 
 ```bash
-# 全量（L1+L2+L3），Linux
+# 全量（L1+L2+L3+L4；L4 内含嵌套 L5 调用），Linux
 gh workflow run orchestration-suite.yml -f level=all -f surface=ubuntu
 
 # 只跑一层，便于单条排查
@@ -22,6 +23,20 @@ gh workflow run orchestration-suite.yml -f flag=false
 
 # 只验证“真实失败沿 needs 传播”：这个 run 的结论预期是 FAILURE
 gh workflow run l3-failure-semantics.yml
+
+# 变更驱动矩阵：共享契约变更只选择 api + web
+gh workflow run orchestration-suite.yml -f level=L4 -f change_set=contracts
+
+# 空动态矩阵：不构建目标，但仍生成可校验的空发布清单
+gh workflow run orchestration-suite.yml -f level=L4 -f change_set=unrelated
+
+# 双 run 证明 concurrency：旧 run cancelled，新 run success
+bash scripts/verify-concurrency.sh
+
+# cache 三态：先换一个从未使用的 suffix，再依次执行
+gh workflow run l6-runtime-delivery.yml -f cache_version=demo-a -f expected_cache=miss
+gh workflow run l6-runtime-delivery.yml -f cache_version=demo-b -f expected_cache=partial
+gh workflow run l6-runtime-delivery.yml -f cache_version=demo-b -f expected_cache=hit
 ```
 
 每次运行的 **Job Summary** 就是报告：每个用例一行 `用例 | 期望 | 实际 | 结果`。
@@ -35,8 +50,12 @@ gh workflow run l3-failure-semantics.yml
 | L2 | `l2-expressions.yml` | 弱类型比较、三元、`contains/startsWith/format/join/toJSON/fromJSON/hashFiles`、状态函数、脚本注入 |
 | L3 | `l3-needs-outputs.yml` | `needs` / `outputs` / 跳过传播 / `continue-on-error` / 动态矩阵 |
 | L3 | `l3-failure-semantics.yml` | 真实失败的传播（预期红的独立 workflow） |
+| L4 | `l4-dynamic-matrix.yml` | 变更影响分析、动态/空矩阵、资源并发、fan-in 发布清单 |
+| L5 | `l5-build-target.yml` / `l5-build-unit.yml` | 矩阵调用 reusable workflow、三层嵌套 typed inputs/outputs、产物互证 |
+| L5 | `l5-concurrency.yml` | 真实双 run 的并发取消验证（由 `verify-concurrency.sh` 驱动） |
+| L6 | `l6-runtime-delivery.yml` | cache 三态、restore/save 拆分、job/service containers、OIDC claims |
 | — | `orchestration-suite.yml` | 总入口 + 接线断言（哪层该跑、哪层该跳过、输出是否跨界） |
-| — | `lint.yml` | actionlint（首次推送确认无告警后去掉 `continue-on-error` 转为阻断） |
+| — | `lint.yml` | actionlint 阻断式静态检查 |
 
 断言基础设施：
 
@@ -45,6 +64,19 @@ scripts/lib/assert.sh              # assert_eq / assert_match / assert_contains 
 scripts/validate-workflows.py      # 零依赖离线自检（YAML 结构、uses/with/needs/outputs 接线）
 .github/actions/assert/action.yml  # composite 版断言（顺带验证 inputs/outputs 可读）
 ```
+
+## 高级范式
+
+从“字段语义”走向“业务流水线”时，推荐阅读
+[高级 Actions 编排范式](docs/advanced-orchestration-patterns.md)。核心链路是：
+
+```text
+变更集 → plan/fingerprint → 动态矩阵 → matrix × workflow_call
+       → 每腿唯一 artifact → pattern 合并 → 校验并生成发布清单
+```
+
+另外两条独立链路分别验证并发取消，以及 cache / service container / OIDC。真实运行链接与结论记录在
+[`docs/verification.md`](docs/verification.md)，便于区分“文档写法”和“已经跑通的语义”。
 
 ## 约定
 

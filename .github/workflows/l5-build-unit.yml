@@ -1,0 +1,61 @@
+name: L5 · Reusable build unit
+
+# Lowest layer of the reusable chain: one typed contract, one artifact per target,
+# one output. No caller-specific conditions leak into this file.
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      node_version:
+        required: true
+        type: number
+      surface:
+        required: true
+        type: string
+      plan_fingerprint:
+        required: true
+        type: string
+    outputs:
+      digest:
+        description: Digest of the generated build parcel
+        value: ${{ jobs.build.outputs.digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "L5 build unit · ${{ inputs.target }}"
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the requested runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Build one target
+        id: build
+        shell: bash
+        run: |
+          node scripts/build-target.mjs \
+            --target "${{ inputs.target }}" \
+            --catalog examples/monorepo/targets.json \
+            --out "delivery/${{ inputs.target }}.json" \
+            --fingerprint "${{ inputs.plan_fingerprint }}"
+
+      - name: Publish an immutable, uniquely named artifact
+        uses: actions/upload-artifact@v4
+        with:
+          # v4 artifacts cannot be overwritten: matrix legs must never share a name.
+          name: l4-${{ github.run_id }}-${{ inputs.target }}
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 1

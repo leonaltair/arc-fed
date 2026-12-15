@@ -1,0 +1,124 @@
+name: L6 · Runtime delivery contracts
+
+# Real delivery primitives that need their own permissions or multi-run inputs:
+# split cache restore/save, job + service containers, and GitHub OIDC identity.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cache_version:
+        description: Primary cache key suffix; change it to exercise prefix restore
+        type: string
+        default: v1
+      expected_cache:
+        description: Expected cache transition (use unique keys for miss)
+        type: choice
+        options: [any, miss, partial, hit]
+        default: any
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    name: L6 conditional cache restore and save
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CACHE_KEY: l6-split-cache-v1-${{ inputs.cache_version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore exact key or latest prefix match
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: .l6-cache
+          key: ${{ env.CACHE_KEY }}
+          restore-keys: l6-split-cache-v1-
+
+      - name: Assert the requested cache transition
+        shell: bash
+        env:
+          HIT: ${{ steps.restore.outputs.cache-hit }}
+          MATCHED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
+          EXPECTED: ${{ inputs.expected_cache }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L6 restore/save 拆分 · expected=${EXPECTED}"
+
+          case "$EXPECTED" in
+            miss)
+              assert_empty L6-11a "$HIT"
+              assert_empty L6-11b "$MATCHED_KEY"
+              ;;
+            partial)
+              assert_eq L6-09a false "$HIT"
+              assert_nonempty L6-09b "$MATCHED_KEY"
+              assert_ne L6-09c "$CACHE_KEY" "$MATCHED_KEY"
+              ;;
+            hit)
+              assert_eq L6-09d true "$HIT"
+              assert_eq L6-09e "$CACHE_KEY" "$MATCHED_KEY"
+              ;;
+            any)
+              record L6-11c "cache-hit" "${HIT:-<empty>}"
+              record L6-11d "cache-matched-key" "${MATCHED_KEY:-<empty>}"
+              ;;
+            *) echo "::error::unknown expected_cache=${EXPECTED}"; exit 1 ;;
+          esac
+
+          if [ "$EXPECTED" = "partial" ] || [ "$EXPECTED" = "hit" ]; then
+            assert_eq L6-11e cached-payload "$(cat .l6-cache/payload.txt)"
+          fi
+          assert_finish "L6 cache restore"
+
+      - name: Create or refresh the payload before the explicit save
+        if: steps.restore.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .l6-cache
+          printf 'cached-payload\n' > .l6-cache/payload.txt
+          printf '%s\n' "${GITHUB_RUN_ID}" > .l6-cache/saved-by-run.txt
+
+      - name: Save only when there was no exact hit
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .l6-cache
+          key: ${{ env.CACHE_KEY }}
+
+  integration:
+    name: L6 job container plus Redis service
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: node:22-bookworm
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify real service connectivity from the job container
+        shell: bash
+        run: node scripts/verify-redis.mjs
+
+  oidc:
+    name: L6 OIDC identity without long-lived secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Request and validate cloud-trust claims
+        shell: bash
+        run: node scripts/verify-oidc.mjs

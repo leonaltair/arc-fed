@@ -1,0 +1,56 @@
+name: L5 · Concurrency
+
+# Standalone because the proof needs two separate runs. Use:
+#   scripts/verify-concurrency.sh
+# It dispatches a long run and then its replacement in the same group, and asserts
+# old=cancelled / new=success through the GitHub API.
+
+run-name: "L5 concurrency · ${{ inputs.channel }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Concurrency group suffix; use the same value for competing runs
+        type: string
+        default: demo
+      hold_seconds:
+        description: How long this run occupies the group (1-120 seconds)
+        type: number
+        default: 60
+
+permissions:
+  contents: read
+
+concurrency:
+  # Deliberately not scoped to github.ref: all refs in one channel compete.
+  group: l5-concurrency-${{ inputs.channel }}
+  cancel-in-progress: true
+
+jobs:
+  occupy:
+    name: L5 occupy concurrency group
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate input and hold the group
+        shell: bash
+        env:
+          HOLD: ${{ inputs.hold_seconds }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          case "$HOLD" in (*[!0-9]*|'') echo "::error::hold_seconds must be an integer"; exit 1 ;; esac
+          if [ "$HOLD" -lt 1 ] || [ "$HOLD" -gt 120 ]; then
+            echo "::error::hold_seconds must be between 1 and 120"
+            exit 1
+          fi
+          {
+            echo "### Concurrency lease"
+            echo "- Channel: \`${CHANNEL}\`"
+            echo "- Run: \`${GITHUB_RUN_ID}\`"
+            echo "- Attempt: \`${GITHUB_RUN_ATTEMPT}\`"
+            echo "- Hold: \`${HOLD}s\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "run_id=${GITHUB_RUN_ID}, channel=${CHANNEL}, holding for ${HOLD}s"
+          sleep "$HOLD"

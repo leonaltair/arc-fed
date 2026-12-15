@@ -1,0 +1,129 @@
+name: L4 · Change-driven matrix delivery
+
+# Business pattern: select only affected monorepo targets, fan out through a
+# dynamic matrix, delegate every target to a reusable workflow, then fan in the
+# immutable artifacts into one verified release manifest.
+#
+# Call chain (also proves nested workflow_call outputs):
+# orchestration-suite -> l4-dynamic-matrix -> l5-build-target -> l5-build-unit
+
+on:
+  workflow_call:
+    inputs:
+      surface:
+        description: Execution surface (ubuntu | macos)
+        required: true
+        type: string
+      change_set:
+        description: Deterministic changed-file fixture (all | contracts | docs | unrelated)
+        required: true
+        type: string
+    outputs:
+      target_count:
+        description: Number of selected targets
+        value: ${{ jobs.plan.outputs.count }}
+      fingerprint:
+        description: Hash of changed files and selected target definitions
+        value: ${{ jobs.plan.outputs.fingerprint }}
+      manifest:
+        description: Verified fan-in release manifest
+        value: ${{ jobs.report.outputs.manifest }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: "L4 plan affected targets (${{ inputs.change_set }})"
+    runs-on: ${{ inputs.surface == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+      names: ${{ steps.select.outputs.names }}
+      fingerprint: ${{ steps.select.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Convert the changed-file set into a matrix
+        id: select
+        shell: bash
+        run: node scripts/select-targets.mjs --catalog examples/monorepo/targets.json --scope "${{ inputs.change_set }}"
+
+      - name: Assert target selection and dependency fan-out
+        shell: bash
+        env:
+          SCOPE: ${{ inputs.change_set }}
+          COUNT: ${{ steps.select.outputs.count }}
+          NAMES: ${{ steps.select.outputs.names }}
+        run: |
+          . scripts/lib/assert.sh
+          suite_header "L4 变更驱动动态矩阵 · ${SCOPE}"
+
+          case "$SCOPE" in
+            all)       expected_count=3; expected_names='api,web,docs' ;;
+            contracts) expected_count=2; expected_names='api,web' ;;
+            docs)      expected_count=1; expected_names='docs' ;;
+            unrelated) expected_count=0; expected_names='' ;;
+            *) echo "::error::unknown change_set ${SCOPE}"; exit 1 ;;
+          esac
+          assert_eq L4-07a "$expected_count" "$COUNT"
+          assert_eq L4-07b "$expected_names" "$NAMES"
+          assert_finish "L4 target selection"
+
+  build:
+    name: "L4/L5 reusable build · ${{ matrix.name }}"
+    needs: plan
+    strategy:
+      # One target failure must not hide the health of the other targets.
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # A matrix may call a reusable workflow. This is the unit-of-work boundary:
+    # callers select work; the callee owns the build contract.
+    uses: ./.github/workflows/l5-build-target.yml
+    with:
+      target: ${{ matrix.name }}
+      node_version: ${{ matrix.node }}
+      surface: ${{ inputs.surface }}
+      plan_fingerprint: ${{ needs.plan.outputs.fingerprint }}
+
+  report:
+    name: L4/L6 fan-in and release manifest
+    needs: [plan, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      manifest: ${{ steps.verify.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download every matrix artifact into one directory
+        if: needs.plan.outputs.count != '0'
+        uses: actions/download-artifact@v4
+        with:
+          # Artifact names are unique per target and run (artifact v4 immutability).
+          pattern: l4-${{ github.run_id }}-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify fan-in and render the release manifest
+        id: verify
+        shell: bash
+        env:
+          ARTIFACT_DIR: artifacts
+          EXPECTED_COUNT: ${{ needs.plan.outputs.count }}
+          EXPECTED_NAMES: ${{ needs.plan.outputs.names }}
+          PLAN_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          . scripts/lib/assert.sh
+          if [ "$EXPECTED_COUNT" != "0" ]; then
+            assert_eq L4-08a success "$BUILD_RESULT" "矩阵中的 reusable workflow 全部成功"
+          else
+            record L4-07c "空动态矩阵的 needs.result" "$BUILD_RESULT"
+          fi
+          node scripts/verify-delivery.mjs
+          record L6-08a "artifact pattern + merge-multiple 校验" "${EXPECTED_COUNT} target(s)"
+          assert_finish "L4 fan-in"

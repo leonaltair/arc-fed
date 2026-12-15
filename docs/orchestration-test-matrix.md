@@ -365,8 +365,8 @@ orchestration-suite.yml  (workflow_dispatch)
 |---|---|---|
 | **P0 修复** | 断掉错误的 `RUNNER_LABELS` 断言、补汇总/接线断言、加离线结构自检 + actionlint | ✅ 已完成（ARC 按实际情况下线，见 §7） |
 | **P1 核心** | L1 + L2 + L3（`if` 与 `needs/outputs` 全量） | ✅ 已完成 |
-| **P2 编排** | L4 + L5（矩阵、动态矩阵、复用、并发） | ⏳ 部分：L3 已含动态矩阵最小用例，L4/L5 待铺 |
-| **P3 交付** | L6（environment/permissions/artifact/cache/container） | ⏳ 待做 |
+| **P2 编排** | L4 + L5（矩阵、动态矩阵、复用、并发） | ✅ 核心业务链路已落地：变更驱动矩阵、矩阵 × 嵌套 reusable、双 run 并发取消 |
+| **P3 交付** | L6（environment/permissions/artifact/cache/container） | ✅ 部分：artifact fan-in、cache 三态、job/service containers、OIDC；environment 审批与云端角色映射需外部资源 |
 | **P4 常驻** | `schedule` 每日回归 + PR 触发 + 结果写 issue | ⏳ 待做 |
 
 已落地目录：
@@ -379,6 +379,11 @@ orchestration-suite.yml  (workflow_dispatch)
   l2-expressions.yml            # L2 可复用
   l3-needs-outputs.yml          # L3 可复用（DAG + 输出 + 跳过传播 + 动态矩阵）
   l3-failure-semantics.yml      # L3 负向（预期红的独立 workflow）
+  l4-dynamic-matrix.yml         # 变更驱动矩阵 + artifact fan-in + 发布清单
+  l5-build-target.yml           # 中层 reusable：嵌套输出与产物互证
+  l5-build-unit.yml             # 底层 reusable：typed contract + 唯一 artifact
+  l5-concurrency.yml            # 独立双 run 并发实验
+  l6-runtime-delivery.yml       # cache 三态、服务容器、OIDC
   lint.yml                      # actionlint
 .github/actions/assert/action.yml
 scripts/lib/assert.sh
@@ -414,10 +419,15 @@ scripts/validate-workflows.py
 | L3-15 / 16 | 未实现 | secret 不能经输出传递、输出体积上限：需要额外资源，留到 P3 |
 | L3-17 | `orchestration-suite.yml: report` | 跨 workflow 输出（`flag` / `multi` / `json` / `empty`） |
 | L3-N01 … N06 | `l3-failure-semantics.yml` | 真实失败传播，预期红 |
-| L4-07 | `l3-needs-outputs.yml: setup_matrix → fanout` | 动态矩阵最小用例，完整 L4 待 P2 |
-| L5-09 | `orchestration-suite.yml` 的 `concurrency` | 只是顺带演示，完整 L5 待 P2 |
+| L4-07 | `l3-needs-outputs.yml: setup_matrix → fanout` + `l4-dynamic-matrix.yml` | 最小动态矩阵之外，新增变更影响分析、依赖扩散、异构 include 和空矩阵 |
+| L4-04 / 05 / 08 | `l4-dynamic-matrix.yml: build` | `fail-fast: false`、`max-parallel: 2`、矩阵调用 reusable workflow |
+| L5-01 / 02 / 04 | `l5-build-target.yml` / `l5-build-unit.yml` | typed inputs、跨三层 outputs，digest 与 artifact 内容互证 |
+| L5-09 | `orchestration-suite.yml` + `l5-concurrency.yml` | 前者演示入口互斥；后者由 `verify-concurrency.sh` 严格断言旧取消、新成功 |
+| L6-08 | `l5-build-unit.yml` + `l4-dynamic-matrix.yml: report` | 唯一 artifact 名、`pattern` / `merge-multiple`、fan-in 完整性校验 |
+| L6-09 / 11 | `l6-runtime-delivery.yml: cache` | miss / partial / hit 三态与 restore/save 条件保存 |
+| L6-12 / 13 | `l6-runtime-delivery.yml: integration` | Node job container 对 Redis service 做真实 SET/GET |
+| L6-06 | `l6-runtime-delivery.yml: oidc` | 请求真实 OIDC token 并断言云信任所需 claims；不宣称已验证云角色映射 |
 
-**下一步（P2）**：`l4-matrix.yml`（include/exclude、fail-fast、max-parallel、`job-index/job-total` 分片、
-「matrix 不能进 job 级 if」的三种绕法对照）、`l5-reuse-concurrency.yml`（workflow_call 输入/输出/secrets、
-嵌套层级上限、concurrency 排队与取消、`workflow_run` 链）。
+业务侧“为什么这样用”与反模式见 [`advanced-orchestration-patterns.md`](advanced-orchestration-patterns.md)，
+真实 run 链接见 [`verification.md`](verification.md)。
 

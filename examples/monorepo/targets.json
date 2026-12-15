@@ -1,0 +1,22 @@
+{
+  "targets": [
+    {
+      "name": "api",
+      "node": 22,
+      "paths": ["services/api/**"],
+      "dependencies": ["libs/contracts/**"]
+    },
+    {
+      "name": "web",
+      "node": 22,
+      "paths": ["services/web/**"],
+      "dependencies": ["libs/contracts/**"]
+    },
+    {
+      "name": "docs",
+      "node": 22,
+      "paths": ["docs/**"],
+      "dependencies": []
+    }
+  ]
+}
