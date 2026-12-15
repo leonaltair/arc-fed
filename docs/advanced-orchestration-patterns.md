@@ -56,8 +56,10 @@ build:
 - **plan 只跑一次**，选择逻辑不会散落到每个 matrix leg；`fingerprint` 把计划和产物绑定，能识别旧产物。
 - `include` 中每个对象可以携带 `name`、运行时版本等异构参数，不必强行做笛卡尔积。
 - `fail-fast: false` 保留其它目标的诊断信息；`max-parallel` 限制资源消耗，但不改变结果正确性。
-- 仓库用 `contracts` 验证“共享文件变更 → api + web”，用 `unrelated` 验证 `include: []` 空矩阵；
-  fan-in 仍生成空发布清单，而不是把“没有工作”当成失败。
+- 仓库用 `contracts` 验证“共享文件变更 → api + web”。`unrelated` 则验证空计划：实跑发现原始
+  `include: []` 虽然不创建 matrix leg，却仍使本例 reusable-workflow 调用的最终结果为 `failure`，
+  顶层 outputs 随之消失。因此生产范式不是直接接受空矩阵，而是**注入一个 sentinel 对象保证矩阵可展开，
+  再用 `if: needs.plan.outputs.count != '0'` 跳过 build**；fan-in 仍能成功生成空发布清单。
 
 真实仓库中，用 `git diff --name-only` 生成变更清单即可；PR 要选对 base/head，push 要处理 `before`
 为全零的首推情况。不要把分支过滤、路径过滤和依赖影响分析混为一谈：前两者决定 workflow 是否启动，
@@ -159,8 +161,8 @@ concurrency:
   uses: actions/cache/restore@v4
   with:
     path: .l6-cache
-    key: l6-split-cache-v1-${{ inputs.cache_version }}
-    restore-keys: l6-split-cache-v1-
+    key: l6-split-cache-v1-${{ inputs.cache_namespace }}-${{ inputs.cache_version }}
+    restore-keys: l6-split-cache-v1-${{ inputs.cache_namespace }}-
 
 # 中间步骤负责判断、生成或刷新内容
 
@@ -168,19 +170,20 @@ concurrency:
   uses: actions/cache/save@v4
   with:
     path: .l6-cache
-    key: l6-split-cache-v1-${{ inputs.cache_version }}
+    key: l6-split-cache-v1-${{ inputs.cache_namespace }}-${{ inputs.cache_version }}
 ```
 
 本仓库把语义固定为三种可重放输入：
 
 | 输入 | 期望 | 意义 |
 |---|---|---|
-| 新 key + `expected_cache=miss` | 无匹配 | 冷启动，创建并显式保存 |
-| 另一 key + `expected_cache=partial` | `cache-hit=false`，matched key 是前缀旧 key | 可复用旧依赖，但不能声称精确命中 |
+| 新 namespace + 新 key + `expected_cache=miss` | 无匹配 | 冷启动，创建并显式保存 |
+| 同 namespace、另一 key + `expected_cache=partial` | `cache-hit=false`，matched key 是前缀旧 key | 可复用旧依赖，但不能声称精确命中 |
 | 原 key + `expected_cache=hit` | `cache-hit=true`，matched key 等于主 key | 不重复保存 |
 
-不要把“缓存必中”作为业务正确性门禁；缓存可能因淘汰策略消失。锁文件 hash 应进入生产 key，
-示例使用固定前缀是为了让跨 run 的三态测试确定可重复。
+不要把“缓存必中”作为业务正确性门禁；缓存可能因淘汰策略消失。锁文件 hash 应进入生产 key。
+示例显式分离 namespace 和 version：**同一 restore 前缀下只要已有任何 cache，换 version 就必然是
+partial，不再能验证 miss；冷启动必须换 restore 前缀 namespace。**
 
 ## 7. Job container + service container 集成测试
 

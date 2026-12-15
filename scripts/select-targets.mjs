@@ -67,7 +67,12 @@ const targets = catalog.targets.filter((target) => {
 const names = targets.map((target) => target.name);
 if (new Set(names).size !== names.length) throw new Error('Target names must be unique');
 
-const matrix = { include: targets };
+// An empty matrix expands to no legs but can still fail a reusable-workflow call.
+// A sentinel keeps matrix expansion valid; the caller skips it when count is zero.
+const matrixTargets = targets.length
+  ? targets
+  : [{ name: 'noop', node: 22, paths: [], dependencies: [], sentinel: true }];
+const matrix = { include: matrixTargets };
 const fingerprint = createHash('sha256')
   .update(JSON.stringify({ changedFiles, targets }))
   .digest('hex');

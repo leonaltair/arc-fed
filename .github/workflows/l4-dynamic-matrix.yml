@@ -74,6 +74,9 @@ jobs:
   build:
     name: "L4/L5 reusable build · ${{ matrix.name }}"
     needs: plan
+    # An empty plan emits one sentinel object so matrix expansion remains valid.
+    # The job-level gate prevents that sentinel from reaching the reusable callee.
+    if: needs.plan.outputs.count != '0'
     strategy:
       # One target failure must not hide the health of the other targets.
       fail-fast: false

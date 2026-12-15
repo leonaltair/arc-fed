@@ -6,6 +6,10 @@ name: L6 · Runtime delivery contracts
 on:
   workflow_dispatch:
     inputs:
+      cache_namespace:
+        description: Restore-prefix namespace; use a fresh one to guarantee a cold miss
+        type: string
+        default: default
       cache_version:
         description: Primary cache key suffix; change it to exercise prefix restore
         type: string
@@ -25,7 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      CACHE_KEY: l6-split-cache-v1-${{ inputs.cache_version }}
+      CACHE_PREFIX: l6-split-cache-v1-${{ inputs.cache_namespace }}-
+      CACHE_KEY: l6-split-cache-v1-${{ inputs.cache_namespace }}-${{ inputs.cache_version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +40,7 @@ jobs:
         with:
           path: .l6-cache
           key: ${{ env.CACHE_KEY }}
-          restore-keys: l6-split-cache-v1-
+          restore-keys: ${{ env.CACHE_PREFIX }}
 
       - name: Assert the requested cache transition
         shell: bash

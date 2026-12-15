@@ -232,7 +232,7 @@ orchestration-suite.yml  (workflow_dispatch)
 | L4-04 | `fail-fast` | `false` 时其它腿继续 | 观察总 job 状态 |
 | L4-05 | `max-parallel` | 并发上限 | 🔬 观察排队 |
 | L4-06 | **`matrix` 不能进 job 级 `if`** | 三种正规解法：①拆 job（本仓库做法）②放进可复用 workflow 内部 ③用 include 的 flag + **步骤级** `if` | 报错文本可作断言 |
-| L4-07 | 动态矩阵 | `matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}` | 空数组 = 0 job（不是报错） |
+| L4-07 | 动态矩阵 | `matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}` | 空数组不创建 leg；本例 reusable 调用实测 run 为 failure，需 sentinel + 条件跳过 |
 | L4-08 | 矩阵 × 可复用 workflow | `strategy.matrix` + `uses:` | 合法且常用 |
 | L4-09 | 矩阵 × `concurrency` | `concurrency: group: ${{ matrix.os }}` | 每腿独立互斥 |
 | L4-10 | 分片 | `strategy.job-index` / `job-total` | 分片不重不漏 |
@@ -366,6 +366,11 @@ orchestration-suite.yml  (workflow_dispatch)
     或明确配置 subject claim 模板。
 31. **matrix reusable workflow 的 outputs 不是可靠的聚合通道**：每条腿独立执行，不能把“最后完成的
     那条腿”当作汇总者。需要全集结果时，每腿写唯一 artifact，再由单一 fan-in job 校验与归并。
+32. **空矩阵不等于安全的 no-op**（实测）：`include: []` 不创建 build leg，fan-in 也能成功，但本例
+    被调 reusable workflow 的最终结果仍为 `failure`，caller 收到的 outputs 全为空。空计划应注入
+    sentinel 保证矩阵可展开，再用 `if: needs.plan.outputs.count != '0'` 跳过 build。
+33. **restore-keys 存在时，换 key suffix 不能制造 cold miss**（实测）：只要前缀下已有 cache，结果就是
+    partial。验证 miss 必须换 restore 前缀 namespace；partial / hit 则在同一 namespace 内重放。
 
 ---
 

@@ -27,16 +27,16 @@ gh workflow run l3-failure-semantics.yml
 # 变更驱动矩阵：共享契约变更只选择 api + web
 gh workflow run orchestration-suite.yml -f level=L4 -f change_set=contracts
 
-# 空动态矩阵：不构建目标，但仍生成可校验的空发布清单
+# 空变更集：sentinel 保证矩阵可展开，build 跳过，仍生成空发布清单
 gh workflow run orchestration-suite.yml -f level=L4 -f change_set=unrelated
 
 # 双 run 证明 concurrency：旧 run cancelled，新 run success
 bash scripts/verify-concurrency.sh
 
-# cache 三态：先换一个从未使用的 suffix，再依次执行
-gh workflow run l6-runtime-delivery.yml -f cache_version=demo-a -f expected_cache=miss
-gh workflow run l6-runtime-delivery.yml -f cache_version=demo-b -f expected_cache=partial
-gh workflow run l6-runtime-delivery.yml -f cache_version=demo-b -f expected_cache=hit
+# cache 三态：冷启动必须使用新 namespace，再在同一 namespace 内换 suffix
+gh workflow run l6-runtime-delivery.yml -f cache_namespace=demo-001 -f cache_version=a -f expected_cache=miss
+gh workflow run l6-runtime-delivery.yml -f cache_namespace=demo-001 -f cache_version=b -f expected_cache=partial
+gh workflow run l6-runtime-delivery.yml -f cache_namespace=demo-001 -f cache_version=b -f expected_cache=hit
 ```
 
 每次运行的 **Job Summary** 就是报告：每个用例一行 `用例 | 期望 | 实际 | 结果`。

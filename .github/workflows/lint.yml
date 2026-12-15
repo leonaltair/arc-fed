@@ -24,6 +24,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate local workflow wiring
+        shell: bash
+        run: python3 scripts/validate-workflows.py
+
       - name: Download actionlint
         shell: bash
         run: |
