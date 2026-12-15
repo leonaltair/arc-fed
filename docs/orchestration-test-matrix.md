@@ -356,6 +356,16 @@ orchestration-suite.yml  (workflow_dispatch)
     空串，但 actionlint 会报 `property ... is not defined`；`if: false` 运行时就是"永远跳过"，
     但 actionlint 的 `if-cond` 判它无用。想同时让两边满意，前者改用 `toJSON(...)` 断言键不存在，
     后者用一个引用 `inputs` 的恒假条件。
+28. **artifact 的归档根由 path 的 least common ancestor 决定**（实测）：上传 `delivery/` 后归档内是
+    `api.json`，不是 `delivery/api.json`；单个下载和 `merge-multiple` 都遵循这个结构。
+29. **job container 与 service container 用服务名通信**（实测）：job 在 container 中时通过
+    `redis:6379`，不是 `127.0.0.1:6379`；后者是 job 直接跑在 runner、显式映射端口时的方式。
+    service 健康检查通过不代表 localhost 地址也可用。
+30. **OIDC `sub` 不应假设永远是旧式 `repo:owner/name:...`**（实测）：也可能包含仓库/所有者数字
+    ID。信任策略优先使用结构化的 `repository`、`repository_id`、`ref`、`job_workflow_ref` 等 claims，
+    或明确配置 subject claim 模板。
+31. **matrix reusable workflow 的 outputs 不是可靠的聚合通道**：每条腿独立执行，不能把“最后完成的
+    那条腿”当作汇总者。需要全集结果时，每腿写唯一 artifact，再由单一 fan-in job 校验与归并。
 
 ---
 

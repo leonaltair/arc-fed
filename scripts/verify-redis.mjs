@@ -17,7 +17,7 @@ const timer = setTimeout(() => {
 socket.on('connect', () => {
   // RESP: SET key verified, then GET key.
   socket.write(`*3\r\n$3\r\nSET\r\n$${key.length}\r\n${key}\r\n$8\r\nverified\r\n`);
-  socket.write(`*3\r\n$3\r\nGET\r\n$${key.length}\r\n${key}\r\n`);
+  socket.write(`*2\r\n$3\r\nGET\r\n$${key.length}\r\n${key}\r\n`);
 });
 socket.on('data', (chunk) => {
   response += chunk.toString('utf8');
