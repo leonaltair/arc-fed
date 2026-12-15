@@ -125,7 +125,7 @@ jobs:
           if [ "$EXPECTED_COUNT" != "0" ]; then
             assert_eq L4-08a success "$BUILD_RESULT" "矩阵中的 reusable workflow 全部成功"
           else
-            record L4-07c "空动态矩阵的 needs.result" "$BUILD_RESULT"
+            record L4-07c "空计划的 build result" "$BUILD_RESULT"
           fi
           node scripts/verify-delivery.mjs
           record L6-08a "artifact pattern + merge-multiple 校验" "${EXPECTED_COUNT} target(s)"
