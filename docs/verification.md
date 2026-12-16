@@ -4,6 +4,18 @@
 GitHub Actions 运行；未特别标注的执行面均为 GitHub-hosted Ubuntu，macOS 单独列出。本地脚本执行不冒充
 Actions 验证。
 
+## PR 按需任务矩阵复核
+
+逐节讲解见 [`pr-scoped-matrix.md`](pr-scoped-matrix.md)。以下 run 均同时通过 artifact 全集断言和
+Jobs API 实际 job 集合断言。
+
+| 场景 | Run | 结论 |
+|---|---|---|
+| `pr-impact` | [49712534320](https://github.com/leonaltair/arc-fed/actions/runs/49712534320) | **success**；100/1000 任务、10 个 scoped job、0 个 skipped scoped job，900 个未选任务不生成 job |
+| `pr-single` | [49712669953](https://github.com/leonaltair/arc-fed/actions/runs/49712669953) | **success**；20/1000 任务、2 个 scoped job、0 个 skipped scoped job |
+| `pr-unrelated` | [49712540250](https://github.com/leonaltair/arc-fed/actions/runs/49712540250) | **success**；0 个具体任务 job，稳定 report 明确处理 no-op |
+| `full` | [49712675716](https://github.com/leonaltair/arc-fed/actions/runs/49712675716) | **success**；1000/1000 任务、100 个 scoped job、0 个 skipped scoped job |
+
 ## L4-01～13 全场景复核
 
 逐条场景目的、workflow 落点和断言见 [`l4-matrix-scenarios.md`](l4-matrix-scenarios.md)。
