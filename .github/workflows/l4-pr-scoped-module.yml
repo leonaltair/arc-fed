@@ -1,7 +1,8 @@
 name: L4 · Reusable module tests
 
-# Called once per affected module by l4-pr-scoped-reusable.yml. Its prepare and
-# shard jobs appear below the caller in the run's caller/called hierarchy.
+# Matches the caller/called matrix shape used by vllm-ascend: the caller passes a
+# JSON array and this callee expands it directly in one matrix job. There is no
+# intermediate prepare job between the caller and the matrix legs.
 
 on:
   workflow_call:
@@ -9,7 +10,7 @@ on:
       module:
         required: true
         type: string
-      tasks:
+      test_groups:
         required: true
         type: string
       plan_fingerprint:
@@ -20,47 +21,29 @@ permissions:
   contents: read
 
 jobs:
-  prepare:
-    name: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.shards.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Split this module into shards
-        id: shards
-        shell: bash
-        env:
-          MODULE: ${{ inputs.module }}
-          TASKS_JSON: ${{ inputs.tasks }}
-          CHUNK_SIZE: 10
-        run: node scripts/prepare-module-shards.mjs
-
-  test:
-    name: ${{ matrix.group }}
-    needs: prepare
-    runs-on: ubuntu-latest
+  selected-tests:
+    name: ${{ matrix.group.group }}
     timeout-minutes: 5
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+      matrix:
+        group: ${{ fromJSON(inputs.test_groups) }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Execute this module shard
+      - name: Execute this direct-input matrix group
         shell: bash
         env:
-          GROUP: ${{ matrix.group }}
-          TASKS_JSON: ${{ toJSON(matrix.tasks) }}
+          GROUP: ${{ matrix.group.group }}
+          TASKS_JSON: ${{ toJSON(matrix.group.tasks) }}
           PLAN_FINGERPRINT: ${{ inputs.plan_fingerprint }}
         run: node scripts/run-task-group.mjs
 
-      - name: Publish one result per nested shard
+      - name: Publish one result per nested group
         uses: actions/upload-artifact@v4
         with:
-          name: l4-reusable-results-${{ github.run_id }}-${{ inputs.module }}-${{ matrix.group }}
-          path: results/result-${{ matrix.group }}.json
+          name: l4-reusable-results-${{ github.run_id }}-${{ inputs.module }}-${{ matrix.group.group }}
+          path: results/result-${{ matrix.group.group }}.json
           if-no-files-found: error
           retention-days: 1

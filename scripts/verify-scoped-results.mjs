@@ -40,17 +40,15 @@ if (hierarchy === 'reusable') {
   for (const module of modules) {
     const moduleJobs = nestedJobs.filter((job) => job.name.startsWith(`scoped/${module} / `));
     const expectedGroups = plan.groups.filter((group) => group.module === module);
-    assert(moduleJobs.length === expectedGroups.length + 1,
-      `${module}: expected prepare + ${expectedGroups.length} nested shards, got ${moduleJobs.map((job) => job.name)}`);
-    assert(moduleJobs.filter((job) => job.name.endsWith('/ prepare')).length === 1,
-      `${module}: missing reusable prepare job`);
+    assert(moduleJobs.length === expectedGroups.length,
+      `${module}: expected ${expectedGroups.length} direct-input matrix shards, got ${moduleJobs.map((job) => job.name)}`);
     for (const group of expectedGroups) {
       const shard = moduleJobs.filter((job) => job.name.endsWith(`/ ${group.group}`));
       assert(shard.length === 1, `${group.group}: missing or duplicate caller/called shard name`);
       assert(shard[0].conclusion === 'success', `${group.group}: nested shard failed`);
     }
   }
-  assert(nestedJobs.length === plan.groupCount + modules.length,
+  assert(nestedJobs.length === plan.groupCount,
     `Unexpected nested job count: ${nestedJobs.map((job) => job.name)}`);
   assert(nestedJobs.every((job) => job.conclusion === 'success'), 'A nested reusable job did not succeed');
 } else {

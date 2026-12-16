@@ -60,7 +60,7 @@ jobs:
     uses: ./.github/workflows/l4-pr-scoped-module.yml
     with:
       module: ${{ matrix.module }}
-      tasks: ${{ toJSON(matrix.tasks) }}
+      test_groups: ${{ toJSON(matrix.test_groups) }}
       plan_fingerprint: ${{ needs.plan.outputs.fingerprint }}
 
   report:

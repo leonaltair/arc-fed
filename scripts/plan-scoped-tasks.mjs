@@ -71,6 +71,7 @@ const selectedTasks = groups.flatMap((group) => group.tasks);
 const modules = moduleNames.filter((name) => selectedModules.has(name)).map((module) => ({
   module,
   tasks: groups.filter((group) => group.module === module).flatMap((group) => group.tasks),
+  test_groups: groups.filter((group) => group.module === module),
 }));
 const fingerprint = createHash('sha256').update(JSON.stringify(groups)).digest('hex');
 const plan = {
