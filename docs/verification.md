@@ -16,17 +16,17 @@ Jobs API 实际 job 集合断言。
 | `pr-unrelated` | [49712540250](https://github.com/leonaltair/arc-fed/actions/runs/49712540250) | **success**；0 个具体任务 job，稳定 report 明确处理 no-op |
 | `full` | [49712675716](https://github.com/leonaltair/arc-fed/actions/runs/49712675716) | **success**；1000/1000 任务、100 个 scoped job、0 个 skipped scoped job |
 
-## PR 模块 × Reusable 调用层级
+## PR 模块 × Reusable 直接输入 Matrix
 
-讲解见 [`pr-scoped-reusable-hierarchy.md`](pr-scoped-reusable-hierarchy.md)。嵌套版额外验证每个模块的
-`prepare` 和 shard 都位于对应 caller 下；原平铺版同时回归成功。
+讲解见 [`pr-scoped-reusable-hierarchy.md`](pr-scoped-reusable-hierarchy.md)。该版本对齐参考项目的
+`matrix.group: fromJSON(inputs.test_groups)` 单 job 结构，不再经过中间 prepare job；原平铺版同时回归成功。
 
 | 场景 | Run | 结论 |
 |---|---|---|
-| 嵌套 `pr-impact` | [49735878909](https://github.com/leonaltair/arc-fed/actions/runs/49735878909) | **success**；5 个模块 caller、5 个 prepare、10 个 nested shards、100 个任务 |
-| 嵌套 `pr-single` | [49736014148](https://github.com/leonaltair/arc-fed/actions/runs/49736014148) | **success**；1 个模块 caller、1 个 prepare、2 个 nested shards |
-| 嵌套 `pr-unrelated` | [49736019635](https://github.com/leonaltair/arc-fed/actions/runs/49736019635) | **success**；0 个具体模块调用，稳定 report 处理 no-op |
-| 嵌套 `full` | [49736024753](https://github.com/leonaltair/arc-fed/actions/runs/49736024753) | **success**；50 个模块 caller、50 个 prepare、100 个 nested shards、1000 个任务 |
+| 嵌套 `pr-impact` | [49738971295](https://github.com/leonaltair/arc-fed/actions/runs/49738971295) | **success**；5 个模块 caller、10 个 direct-input nested shards、100 个任务 |
+| 嵌套 `pr-single` | [49739091647](https://github.com/leonaltair/arc-fed/actions/runs/49739091647) | **success**；1 个模块 caller、2 个 direct-input nested shards |
+| 嵌套 `pr-unrelated` | [49739096645](https://github.com/leonaltair/arc-fed/actions/runs/49739096645) | **success**；0 个具体模块调用，稳定 report 处理 no-op |
+| 嵌套 `full` | [49739101420](https://github.com/leonaltair/arc-fed/actions/runs/49739101420) | **success**；50 个模块 caller、100 个 direct-input nested shards、1000 个任务 |
 | 平铺回归 | [49736029844](https://github.com/leonaltair/arc-fed/actions/runs/49736029844) | **success**；共享 planner 改动后仍为 10 个 flat scoped job、0 skipped |
 
 ## L4-01～13 全场景复核
