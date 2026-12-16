@@ -1,0 +1,100 @@
+name: L4 · PR-scoped reusable hierarchy
+
+# Nested counterpart of l4-pr-scoped-matrix.yml. The outer matrix contains one
+# caller per affected module; each reusable invocation owns its module's shards.
+# This is the structure that produces caller/called job names in the run sidebar.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Deterministic task-selection scenario
+        type: choice
+        options: [pr-impact, pr-single, pr-unrelated, full]
+        default: pr-impact
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    name: plan-scoped-modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      module_matrix: ${{ steps.select.outputs.module_matrix }}
+      module_count: ${{ steps.select.outputs.module_count }}
+      count: ${{ steps.select.outputs.count }}
+      group_count: ${{ steps.select.outputs.group_count }}
+      fingerprint: ${{ steps.select.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select affected modules before caller matrix expansion
+        id: select
+        shell: bash
+        run: |
+          node scripts/plan-scoped-tasks.mjs \
+            --catalog examples/pr-scoped/modules.json \
+            --scenario "${{ inputs.scenario }}" \
+            --out plan.json
+
+      - name: Publish the authoritative selection plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: l4-reusable-plan-${{ github.run_id }}
+          path: plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: scoped/${{ matrix.module }}
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.module_matrix) }}
+    # This job-level uses is what creates the caller/called hierarchy.
+    uses: ./.github/workflows/l4-pr-scoped-module.yml
+    with:
+      module: ${{ matrix.module }}
+      tasks: ${{ toJSON(matrix.tasks) }}
+      plan_fingerprint: ${{ needs.plan.outputs.fingerprint }}
+
+  report:
+    name: pull-request-validation
+    needs: [plan, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the authoritative plan
+        uses: actions/download-artifact@v4
+        with:
+          name: l4-reusable-plan-${{ github.run_id }}
+          path: plan
+
+      - name: Download nested module-shard results
+        if: needs.plan.outputs.count != '0'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: l4-reusable-results-${{ github.run_id }}-*
+          path: results
+          merge-multiple: true
+
+      - name: Verify results and caller/called job hierarchy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100&filter=latest" \
+            > "${RUNNER_TEMP}/reusable-job-pages.json"
+          node scripts/verify-scoped-results.mjs \
+            plan/plan.json results "${RUNNER_TEMP}/reusable-job-pages.json" reusable

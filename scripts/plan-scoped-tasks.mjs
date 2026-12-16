@@ -68,6 +68,10 @@ for (const module of moduleNames) {
   }
 }
 const selectedTasks = groups.flatMap((group) => group.tasks);
+const modules = moduleNames.filter((name) => selectedModules.has(name)).map((module) => ({
+  module,
+  tasks: groups.filter((group) => group.module === module).flatMap((group) => group.tasks),
+}));
 const fingerprint = createHash('sha256').update(JSON.stringify(groups)).digest('hex');
 const plan = {
   schemaVersion: 1,
@@ -78,14 +82,20 @@ const plan = {
   unselectedCount: moduleNames.length * tasksPerModule - selectedTasks.length,
   groupCount: groups.length,
   fingerprint,
+  modules,
   groups,
 };
 writeFileSync(options.out, `${JSON.stringify(plan, null, 2)}\n`);
 const matrixGroups = groups.length
   ? groups
   : [{ group: 'noop', module: 'noop', shard: 0, tasks: [] }];
+const matrixModules = modules.length
+  ? modules
+  : [{ module: 'noop', tasks: [] }];
 const outputs = {
   matrix: JSON.stringify({ include: matrixGroups }),
+  module_matrix: JSON.stringify({ include: matrixModules }),
+  module_count: String(modules.length),
   count: String(plan.selectedCount),
   group_count: String(plan.groupCount),
   total: String(plan.totalTasks),
