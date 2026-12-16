@@ -1,9 +1,22 @@
 # 真实运行验证记录
 
-验证日期：**2026-12-15**。以下均为 `main` 分支上的真实 GitHub Actions 运行，执行面为 GitHub-hosted
-Ubuntu（L4/L5 也支持选择 macOS，本轮未把 macOS 列为已验证）。本地脚本执行不冒充 Actions 验证。
+首轮验证日期：**2026-12-15**；L4 全场景复核：**2026-12-16**。以下均为 `main` 分支上的真实
+GitHub Actions 运行，执行面以每行说明为准。本地脚本执行不冒充 Actions 验证。
 
-## 最终通过记录
+## L4-01～13 全场景复核
+
+逐条场景目的、workflow 落点和断言见 [`l4-matrix-scenarios.md`](l4-matrix-scenarios.md)。
+
+| 验证组 | Run | 结论与覆盖 |
+|---|---|---|
+| L4 basic | [49705201763](https://github.com/leonaltair/arc-fed/actions/runs/49705201763) | **success**；L4-01/02/03/05/06/09/10/12，含 Jobs API 运行时断言 |
+| L4 failure | [49705208308](https://github.com/leonaltair/arc-fed/actions/runs/49705208308) | run **success**；bad leg **failure**，good-1/2 **success**，覆盖 L4-04/13 |
+| L4 256-job limit | [49705438290](https://github.com/leonaltair/arc-fed/actions/runs/49705438290) | **success**；API 确认 256/256，覆盖 L4-11 |
+| L4-06 负向 lint | [49705201888](https://github.com/leonaltair/arc-fed/actions/runs/49705201888) | **success**；actionlint 按预期拒绝 job 级 matrix-if fixture |
+| 动态 docs 分支 | [49705347593](https://github.com/leonaltair/arc-fed/actions/runs/49705347593) | **success**；只选择 docs，补齐 L4-07 最后一个选择分支 |
+| 动态 macOS 面 | [49705789005](https://github.com/leonaltair/arc-fed/actions/runs/49705789005) | `surface=macos`、`change_set=contracts`，验证动态矩阵 × 嵌套 reusable × artifact |
+
+## 首轮业务链路验证
 
 | 范式 | 输入 / 观察点 | 真实 run | 结论 |
 |---|---|---|---|

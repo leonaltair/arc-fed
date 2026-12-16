@@ -2,7 +2,8 @@
 
 本文回答的不是“某个字段怎么写”，而是：**什么业务问题值得引入这层编排，数据如何跨 job / workflow
 流动，失败时会发生什么，以及仓库里的哪个真实 run 证明了它。** 基础表达式与 `needs/outputs` 见
-[编排能力测试矩阵](orchestration-test-matrix.md)。
+[编排能力测试矩阵](orchestration-test-matrix.md)。L4-01～13 的逐场景实现与运行时验证见
+[L4 矩阵与动态编排](l4-matrix-scenarios.md)。
 
 ## 1. 先选数据通道，再写 DAG
 

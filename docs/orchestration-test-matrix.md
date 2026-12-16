@@ -224,20 +224,23 @@ orchestration-suite.yml  (workflow_dispatch)
 
 ### L4 矩阵与动态编排
 
+> **逐条场景说明、实现落点、断言方式和真实 run 链接统一见
+> [`l4-matrix-scenarios.md`](l4-matrix-scenarios.md)。** 下表是能力索引，不再单独代表验证状态。
+
 | ID | 场景 | 关键写法 | 断言点 |
 |---|---|---|---|
 | L4-01 | 基础笛卡尔积 | `matrix: { os: [...], node: [...] }` | 组合数正确 |
 | L4-02 | `include` 追加 | `include: [{os: x, extra: y}]` | 只增不改；增加新键会新增 job |
 | L4-03 | `exclude` 剔除 | `exclude: [{os: a, node: b}]` | 组合消失 |
-| L4-04 | `fail-fast` | `false` 时其它腿继续 | 观察总 job 状态 |
-| L4-05 | `max-parallel` | 并发上限 | 🔬 观察排队 |
+| L4-04 | `fail-fast` | `false` 时其它腿继续 | API 断言 bad=failure、good=success；run 由实验性 COE 保持绿色 |
+| L4-05 | `max-parallel` | 并发上限 | Jobs API 时间戳计算实际最大重叠数 ≤2 |
 | L4-06 | **`matrix` 不能进 job 级 `if`** | 三种正规解法：①拆 job（本仓库做法）②放进可复用 workflow 内部 ③用 include 的 flag + **步骤级** `if` | 报错文本可作断言 |
 | L4-07 | 动态矩阵 | `matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}` | 空数组不创建 leg；本例 reusable 调用实测 run 为 failure，需 sentinel + 条件跳过 |
 | L4-08 | 矩阵 × 可复用 workflow | `strategy.matrix` + `uses:` | 合法且常用 |
-| L4-09 | 矩阵 × `concurrency` | `concurrency: group: ${{ matrix.os }}` | 每腿独立互斥 |
+| L4-09 | 矩阵 × `concurrency` | `concurrency: group: ${{ matrix.os }}` | 同组两腿 API 时间区间不重叠；异组独立 |
 | L4-10 | 分片 | `strategy.job-index` / `job-total` | 分片不重不漏 |
-| L4-11 | 矩阵上限 | 256 job/run | 🔬 边界观察 |
-| L4-12 | 特殊值 | 含空格/冒号/中文的 matrix 值 | 进 `runs-on`/`name` 是否变形 |
+| L4-11 | 矩阵上限 | 256 job/run | 真实展开 256 腿；API 断言索引 0～255 全成功 |
+| L4-12 | 特殊值 | 含空格/冒号/中文的 matrix 值 | 进程值、API job name、动态 `runs-on` labels 均保持 |
 | L4-13 | 每腿独立失败 | 一腿失败不影响其它腿的**执行**（但影响整体结论） | 配合 `fail-fast: false` |
 
 ### L5 复用与并发
@@ -395,6 +398,7 @@ orchestration-suite.yml  (workflow_dispatch)
   l3-needs-outputs.yml          # L3 可复用（DAG + 输出 + 跳过传播 + 动态矩阵）
   l3-failure-semantics.yml      # L3 负向（预期红的独立 workflow）
   l4-dynamic-matrix.yml         # 变更驱动矩阵 + artifact fan-in + 发布清单
+  l4-matrix-semantics.yml       # L4-01～13：静态展开、失败、互斥、分片、上限、特殊值
   l5-build-target.yml           # 中层 reusable：嵌套输出与产物互证
   l5-build-unit.yml             # 底层 reusable：typed contract + 唯一 artifact
   l5-concurrency.yml            # 独立双 run 并发实验
@@ -435,6 +439,7 @@ scripts/validate-workflows.py
 | L3-17 | `orchestration-suite.yml: report` | 跨 workflow 输出（`flag` / `multi` / `json` / `empty`） |
 | L3-N01 … N06 | `l3-failure-semantics.yml` | 真实失败传播，预期红 |
 | L4-07 | `l3-needs-outputs.yml: setup_matrix → fanout` + `l4-dynamic-matrix.yml` | 最小动态矩阵之外，新增变更影响分析、依赖扩散、异构 include 和空矩阵 |
+| L4-01 … L4-13 | `l4-matrix-semantics.yml` + `l4-dynamic-matrix.yml` | 全量落点与真实 run 逐条见 [`l4-matrix-scenarios.md`](l4-matrix-scenarios.md) |
 | L4-04 / 05 / 08 | `l4-dynamic-matrix.yml: build` | `fail-fast: false`、`max-parallel: 2`、矩阵调用 reusable workflow |
 | L5-01 / 02 / 04 | `l5-build-target.yml` / `l5-build-unit.yml` | typed inputs、跨三层 outputs，digest 与 artifact 内容互证 |
 | L5-09 | `orchestration-suite.yml` + `l5-concurrency.yml` | 前者演示入口互斥；后者由 `verify-concurrency.sh` 严格断言旧取消、新成功 |
