@@ -7,6 +7,7 @@ GitHub Actions **编排特性测试床**：把社区里从初级到高级的 pip
 业务编排范式与选型指南：[`docs/advanced-orchestration-patterns.md`](docs/advanced-orchestration-patterns.md)。
 L4-01～13 逐场景讲解与验证：[`docs/l4-matrix-scenarios.md`](docs/l4-matrix-scenarios.md)。
 PR 按需任务矩阵（1000 任务示例）：[`docs/pr-scoped-matrix.md`](docs/pr-scoped-matrix.md)。
+Reusable 模块调用层级版：[`docs/pr-scoped-reusable-hierarchy.md`](docs/pr-scoped-reusable-hierarchy.md)。
 
 ## 快速开始
 
@@ -34,6 +35,9 @@ gh workflow run l4-matrix-semantics.yml -f mode=limit
 # PR 按需任务：1000 任务中只选 100 个，10 个 job，900 个未选任务不生成 job
 gh workflow run l4-pr-scoped-matrix.yml -f scenario=pr-impact
 gh workflow run l4-pr-scoped-matrix.yml -f scenario=full
+
+# 同一场景的 reusable 调用层级版：模块 caller → 模块内部 shards
+gh workflow run l4-pr-scoped-reusable.yml -f scenario=pr-impact
 
 # 变更驱动矩阵：共享契约变更只选择 api + web
 gh workflow run orchestration-suite.yml -f level=L4 -f change_set=contracts
@@ -64,6 +68,7 @@ gh workflow run l6-runtime-delivery.yml -f cache_namespace=demo-001 -f cache_ver
 | L4 | `l4-dynamic-matrix.yml` | 变更影响分析、动态/空矩阵、资源并发、fan-in 发布清单 |
 | L4 | `l4-matrix-semantics.yml` | L4-01～13 全场景：展开、失败、运行时并发、互斥、分片、256 上限、特殊值 |
 | L4 | `l4-pr-scoped-matrix.yml` | PR 变更驱动任务选择、依赖闭包、任务分组、稳定 required check、零 skipped 任务腿 |
+| L4 | `l4-pr-scoped-reusable.yml` / `l4-pr-scoped-module.yml` | 外层模块 caller、内层动态 shard、caller/called 层级与嵌套结果验证 |
 | L5 | `l5-build-target.yml` / `l5-build-unit.yml` | 矩阵调用 reusable workflow、三层嵌套 typed inputs/outputs、产物互证 |
 | L5 | `l5-concurrency.yml` | 真实双 run 的并发取消验证（由 `verify-concurrency.sh` 驱动） |
 | L6 | `l6-runtime-delivery.yml` | cache 三态、restore/save 拆分、job/service containers、OIDC claims |

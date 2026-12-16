@@ -243,6 +243,7 @@ orchestration-suite.yml  (workflow_dispatch)
 | L4-12 | 特殊值 | 含空格/冒号/中文的 matrix 值 | 进程值、API job name、动态 `runs-on` labels 均保持 |
 | L4-13 | 每腿独立失败 | 一腿失败不影响其它腿的**执行**（但影响整体结论） | 配合 `fail-fast: false` |
 | L4-14 | PR 按需任务矩阵 | plan 先计算变更影响与依赖闭包，再动态展开分组任务 | 1000 中选中 100 仅生成 10 job；900 未选任务 0 skipped job；稳定 required report。详见 [`pr-scoped-matrix.md`](pr-scoped-matrix.md) |
+| L4-15 | PR 模块 × reusable 层级 | 外层 matrix 每模块 `uses`，callee 内再动态拆 shard | Jobs API 验证 `scoped/<module> / <shard>` 调用层级与嵌套产物全集。详见 [`pr-scoped-reusable-hierarchy.md`](pr-scoped-reusable-hierarchy.md) |
 
 ### L5 复用与并发
 
@@ -401,6 +402,8 @@ orchestration-suite.yml  (workflow_dispatch)
   l4-dynamic-matrix.yml         # 变更驱动矩阵 + artifact fan-in + 发布清单
   l4-matrix-semantics.yml       # L4-01～13：静态展开、失败、互斥、分片、上限、特殊值
   l4-pr-scoped-matrix.yml       # L4-14：PR 按需选择、依赖闭包、任务分组、稳定 required check
+  l4-pr-scoped-reusable.yml     # L4-15 caller：模块矩阵 × workflow_call
+  l4-pr-scoped-module.yml       # L4-15 callee：模块内 prepare → 动态 shards
   l5-build-target.yml           # 中层 reusable：嵌套输出与产物互证
   l5-build-unit.yml             # 底层 reusable：typed contract + 唯一 artifact
   l5-concurrency.yml            # 独立双 run 并发实验

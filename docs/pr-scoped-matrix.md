@@ -221,6 +221,12 @@ node scripts/plan-scoped-tasks.mjs \
 
 ## 10. 最终验证记录
 
+如果希望 run 左侧形成 `scoped/<module> / prepare` 和 `scoped/<module> / <shard>` 的
+caller/called 调用层级，而不是把所有 shard 平铺在外层，请看配套示例：
+[Reusable Workflow 模块调用层级](pr-scoped-reusable-hierarchy.md)。
+
+## 11. 运行索引
+
 | 场景 | 断言结果 | Run |
 |---|---|---|
 | PR 影响分析 | 100/1000 通过，10 个 scoped job，0 个 skipped scoped job | [49712534320][run-impact] |
