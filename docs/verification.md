@@ -1,7 +1,8 @@
 # 真实运行验证记录
 
 首轮验证日期：**2026-12-15**；L4 全场景复核：**2026-12-16**。以下均为 `main` 分支上的真实
-GitHub Actions 运行，执行面以每行说明为准。本地脚本执行不冒充 Actions 验证。
+GitHub Actions 运行；未特别标注的执行面均为 GitHub-hosted Ubuntu，macOS 单独列出。本地脚本执行不冒充
+Actions 验证。
 
 ## L4-01～13 全场景复核
 
@@ -14,7 +15,7 @@ GitHub Actions 运行，执行面以每行说明为准。本地脚本执行不�
 | L4 256-job limit | [49705438290](https://github.com/leonaltair/arc-fed/actions/runs/49705438290) | **success**；API 确认 256/256，覆盖 L4-11 |
 | L4-06 负向 lint | [49705201888](https://github.com/leonaltair/arc-fed/actions/runs/49705201888) | **success**；actionlint 按预期拒绝 job 级 matrix-if fixture |
 | 动态 docs 分支 | [49705347593](https://github.com/leonaltair/arc-fed/actions/runs/49705347593) | **success**；只选择 docs，补齐 L4-07 最后一个选择分支 |
-| 动态 macOS 面 | [49705789005](https://github.com/leonaltair/arc-fed/actions/runs/49705789005) | `surface=macos`、`change_set=contracts`，验证动态矩阵 × 嵌套 reusable × artifact |
+| 动态 macOS 面 | [49707964842](https://github.com/leonaltair/arc-fed/actions/runs/49707964842) | **success**；`surface=macos`、`change_set=contracts`，动态矩阵 × 嵌套 reusable × artifact 全链路通过 |
 
 ## 首轮业务链路验证
 

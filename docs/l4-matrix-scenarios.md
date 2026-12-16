@@ -312,7 +312,7 @@ stage: blue
 | lint | [49705201888][run-lint] | L4-06 非法 job-if fixture 必须被拒绝 |
 | dynamic all | [49438097186][run-dynamic-all] | L4-07/08 三目标业务链 |
 | dynamic contracts | [49438414140][run-dynamic-contracts] | L4-07 共享依赖扩散 |
-| dynamic macOS | [49705789005][run-dynamic-macos] | L4-07/08 macOS 执行面 |
+| dynamic macOS | [49707964842][run-dynamic-macos] | L4-07/08 macOS 执行面 |
 | dynamic docs | [49705347593][run-dynamic-docs] | L4-07 单目标分支 |
 | dynamic empty | [49439156784][run-dynamic-empty] | L4-07 空计划与 sentinel |
 
@@ -322,6 +322,6 @@ stage: blue
 [run-lint]: https://github.com/leonaltair/arc-fed/actions/runs/49705201888
 [run-dynamic-all]: https://github.com/leonaltair/arc-fed/actions/runs/49438097186
 [run-dynamic-contracts]: https://github.com/leonaltair/arc-fed/actions/runs/49438414140
-[run-dynamic-macos]: https://github.com/leonaltair/arc-fed/actions/runs/49705789005
+[run-dynamic-macos]: https://github.com/leonaltair/arc-fed/actions/runs/49707964842
 [run-dynamic-docs]: https://github.com/leonaltair/arc-fed/actions/runs/49705347593
 [run-dynamic-empty]: https://github.com/leonaltair/arc-fed/actions/runs/49439156784
