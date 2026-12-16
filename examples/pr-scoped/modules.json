@@ -1,0 +1,19 @@
+{
+  "tasksPerModule": 20,
+  "chunkSize": 10,
+  "moduleNames": [
+    "auth", "account", "session", "identity", "audit",
+    "payments", "billing", "checkout", "catalog", "inventory",
+    "module-011", "module-012", "module-013", "module-014", "module-015",
+    "module-016", "module-017", "module-018", "module-019", "module-020",
+    "module-021", "module-022", "module-023", "module-024", "module-025",
+    "module-026", "module-027", "module-028", "module-029", "module-030",
+    "module-031", "module-032", "module-033", "module-034", "module-035",
+    "module-036", "module-037", "module-038", "module-039", "module-040",
+    "module-041", "module-042", "module-043", "module-044", "module-045",
+    "module-046", "module-047", "module-048", "module-049", "module-050"
+  ],
+  "dependents": {
+    "auth": ["account", "session", "identity", "audit"]
+  }
+}

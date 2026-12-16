@@ -1,0 +1,121 @@
+name: L4 · PR-scoped task matrix
+
+# Teaching example for large task catalogs:
+# - full: 1000 logical tasks, grouped into 100 jobs;
+# - pr-impact: 100 selected tasks, grouped into 10 jobs, 900 tasks create no jobs;
+# - pr-single: 20 tasks in 2 jobs;
+# - pr-unrelated: an explicit, successful no-op.
+#
+# Only pull-request-validation has a stable required-check name. Dynamic matrix
+# legs are implementation details, not branch-protection entries.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Deterministic task-selection scenario
+        type: choice
+        options: [pr-impact, pr-single, pr-unrelated, full]
+        default: pr-impact
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    name: plan-scoped-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+      group_count: ${{ steps.select.outputs.group_count }}
+      total: ${{ steps.select.outputs.total }}
+      fingerprint: ${{ steps.select.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select and group tasks before matrix expansion
+        id: select
+        shell: bash
+        run: |
+          node scripts/plan-scoped-tasks.mjs \
+            --catalog examples/pr-scoped/modules.json \
+            --scenario "${{ inputs.scenario }}" \
+            --out plan.json
+
+      - name: Publish the authoritative selection plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: l4-scoped-plan-${{ github.run_id }}
+          path: plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: scoped/${{ matrix.group }}
+    needs: plan
+    # The sentinel makes expansion valid, but never becomes a concrete task job.
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Execute only this group's selected tasks
+        shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+          TASKS_JSON: ${{ toJSON(matrix.tasks) }}
+          PLAN_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
+        run: node scripts/run-task-group.mjs
+
+      - name: Publish one result per matrix group
+        uses: actions/upload-artifact@v4
+        with:
+          name: l4-scoped-results-${{ github.run_id }}-${{ matrix.group }}
+          path: results/result-${{ matrix.group }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  report:
+    # Use this single stable job as the branch-protection required check.
+    name: pull-request-validation
+    needs: [plan, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the authoritative plan
+        uses: actions/download-artifact@v4
+        with:
+          name: l4-scoped-plan-${{ github.run_id }}
+          path: plan
+
+      - name: Download all selected task results
+        if: needs.plan.outputs.count != '0'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: l4-scoped-results-${{ github.run_id }}-*
+          path: results
+          merge-multiple: true
+
+      - name: Verify task coverage and actual PR check set
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100&filter=latest" \
+            > "${RUNNER_TEMP}/scoped-job-pages.json"
+          node scripts/verify-scoped-results.mjs \
+            plan/plan.json results "${RUNNER_TEMP}/scoped-job-pages.json"
