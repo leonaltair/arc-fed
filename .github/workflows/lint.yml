@@ -39,3 +39,14 @@ jobs:
         run: |
           set -euo pipefail
           ./actionlint -color
+
+      - name: Assert L4-06 job-level matrix if is rejected
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ./actionlint -no-color examples/workflow-fixtures/l4-06-job-if-invalid.yml > "${RUNNER_TEMP}/l4-06.log" 2>&1; then
+            echo "::error::L4-06 invalid fixture unexpectedly passed actionlint"
+            exit 1
+          fi
+          cat "${RUNNER_TEMP}/l4-06.log"
+          grep -E "matrix.*not allowed|context.*matrix" "${RUNNER_TEMP}/l4-06.log"

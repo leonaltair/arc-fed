@@ -1,0 +1,14 @@
+# Deliberately invalid negative fixture for L4-06.
+# It lives outside .github/workflows so GitHub never loads it and the main lint
+# job can assert that actionlint rejects matrix in a job-level if.
+name: L4-06 invalid job-level matrix if
+on: workflow_dispatch
+jobs:
+  invalid:
+    if: matrix.os == 'ubuntu'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu, macos]
+    steps:
+      - run: echo "must not be accepted"

@@ -1,0 +1,366 @@
+name: L4 · Matrix semantics
+
+# Exhaustive, independently selectable matrix cases. Keep the 256-job boundary and
+# the intentionally failed leg out of the normal business delivery suite.
+#
+#   gh workflow run l4-matrix-semantics.yml -f mode=basic
+#   gh workflow run l4-matrix-semantics.yml -f mode=failure
+#   gh workflow run l4-matrix-semantics.yml -f mode=limit
+#
+# Runtime claims use the Jobs API rather than inferring behavior from YAML alone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Matrix scenario group
+        type: choice
+        options: [basic, failure, limit]
+        default: basic
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  cartesian:
+    name: L4-01 cartesian/${{ matrix.os }}/${{ matrix.node }}
+    if: inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        os: [ubuntu, macos]
+        node: [20, 22]
+    steps:
+      - name: Record one expanded combination
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p markers
+          printf 'ok\n' > "markers/cartesian-${{ matrix.os }}-${{ matrix.node }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l4-basic-${{ github.run_id }}-cartesian-${{ matrix.os }}-${{ matrix.node }}
+          path: markers/cartesian-${{ matrix.os }}-${{ matrix.node }}.txt
+          retention-days: 1
+
+  include:
+    name: L4-02 include/${{ matrix.os }}/${{ matrix.node }}
+    if: inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        os: [ubuntu]
+        node: [20, 22]
+        include:
+          # Augment an existing combination without changing its original keys.
+          - os: ubuntu
+            node: 20
+            tool: pnpm
+          # This object cannot merge into a base combination, so it adds a leg.
+          - os: macos
+            node: 22
+            tool: npm
+    steps:
+      - name: Record augmented and appended combinations
+        shell: bash
+        env:
+          TOOL: ${{ matrix.tool }}
+        run: |
+          set -euo pipefail
+          mkdir -p markers
+          printf 'tool=%s\n' "$TOOL" > "markers/include-${{ matrix.os }}-${{ matrix.node }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l4-basic-${{ github.run_id }}-include-${{ matrix.os }}-${{ matrix.node }}
+          path: markers/include-${{ matrix.os }}-${{ matrix.node }}.txt
+          retention-days: 1
+
+  exclude:
+    name: L4-03 exclude/${{ matrix.os }}/${{ matrix.node }}
+    if: inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        os: [ubuntu, macos]
+        node: [20, 22]
+        exclude:
+          - os: ubuntu
+            node: 20
+    steps:
+      - name: Record a combination that survived exclusion
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p markers
+          printf 'ok\n' > "markers/exclude-${{ matrix.os }}-${{ matrix.node }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l4-basic-${{ github.run_id }}-exclude-${{ matrix.os }}-${{ matrix.node }}
+          path: markers/exclude-${{ matrix.os }}-${{ matrix.node }}.txt
+          retention-days: 1
+
+  conditional:
+    name: L4-06 conditional/${{ matrix.id }}
+    if: inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        include:
+          - id: enabled
+            enabled: true
+          - id: disabled
+            enabled: false
+    steps:
+      - name: Step-level matrix condition
+        id: gated
+        if: matrix.enabled
+        shell: bash
+        run: echo "matrix is available at step level"
+      - name: Record the gated outcome
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.gated.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p markers
+          printf '{"outcome":"%s"}\n' "$OUTCOME" > "markers/conditional-${{ matrix.id }}.json"
+      - name: Publish the conditional outcome
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l4-basic-${{ github.run_id }}-conditional-${{ matrix.id }}
+          path: markers/conditional-${{ matrix.id }}.json
+          retention-days: 1
+
+  sharding:
+    name: L4-10 shard/${{ matrix.shard }}
+    if: inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select this shard using strategy context
+        shell: bash
+        env:
+          INDEX: ${{ strategy.job-index }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          mkdir -p markers
+          node scripts/shard-items.mjs "$INDEX" "$TOTAL" "markers/shard-${INDEX}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l4-basic-${{ github.run_id }}-shard-${{ matrix.shard }}
+          path: markers/shard-${{ matrix.shard }}.json
+          retention-days: 1
+
+  static_report:
+    name: L4 static expansion and shard report
+    needs: [cartesian, include, exclude, conditional, sharding]
+    if: always() && inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: l4-basic-${{ github.run_id }}-*
+          path: markers
+          merge-multiple: true
+      - name: Assert exact expansion and shard coverage
+        shell: bash
+        run: node scripts/verify-l4-static.mjs markers
+
+  parallel:
+    name: L4-05 parallel/${{ matrix.lane }}
+    if: inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      max-parallel: 2
+      matrix:
+        lane: [1, 2, 3, 4]
+    steps:
+      - name: Hold the lane so the API can measure overlap
+        shell: bash
+        run: sleep 5
+
+  concurrency:
+    name: L4-09 lease/${{ matrix.lane }}/${{ matrix.slot }}
+    if: inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        lane: [a, b]
+        slot: [1, 2]
+    concurrency:
+      # Two slots in one lane contend; the other lane has an independent group.
+      group: l4-09-${{ github.run_id }}-${{ matrix.lane }}
+      cancel-in-progress: false
+    steps:
+      - name: Hold this matrix-specific concurrency group
+        shell: bash
+        run: sleep 5
+
+  special:
+    name: L4-12 special/${{ matrix.label }}
+    if: inputs.mode == 'basic'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        include:
+          - id: spaces
+            label: hello world
+            runner: ubuntu-latest
+          - id: colon
+            label: "stage: blue"
+            runner: ubuntu-latest
+          - id: unicode
+            label: "中文 值：✅"
+            runner: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert exact special-value transport
+        shell: bash
+        env:
+          ID: ${{ matrix.id }}
+          LABEL: ${{ matrix.label }}
+        run: node scripts/verify-special-value.mjs "$ID" "$LABEL"
+
+  runtime_report:
+    name: L4 basic runtime API report
+    needs: [static_report, parallel, concurrency, special]
+    if: always() && inputs.mode == 'basic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read actual job timing, names and labels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100&filter=latest" \
+            > "${RUNNER_TEMP}/l4-job-pages.json"
+          node scripts/verify-l4-runtime.mjs "${RUNNER_TEMP}/l4-job-pages.json" basic
+
+  failure_matrix:
+    name: L4-04 failure/${{ matrix.lane }}
+    if: inputs.mode == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [bad, good-1, good-2]
+    steps:
+      - name: Fail only the bad leg
+        id: failing
+        if: matrix.lane == 'bad'
+        shell: bash
+        run: |
+          echo "intentional L4-04/13 matrix-leg failure"
+          exit 1
+      - name: Record completion even after failure
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.failing.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p markers
+          printf '{"outcome":"%s"}\n' "$OUTCOME" > "markers/failure-${{ matrix.lane }}.json"
+      - name: Publish completion marker
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l4-failure-${{ github.run_id }}-${{ matrix.lane }}
+          path: markers/failure-${{ matrix.lane }}.json
+          retention-days: 1
+
+  failure_report:
+    name: L4 failure and independence report
+    needs: failure_matrix
+    if: always() && inputs.mode == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: l4-failure-${{ github.run_id }}-*
+          path: markers
+          merge-multiple: true
+      - name: Assert real leg failure and good-leg completion
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MATRIX_RESULT: ${{ needs.failure_matrix.result }}
+        run: |
+          set -euo pipefail
+          test "$MATRIX_RESULT" = success
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100&filter=latest" \
+            > "${RUNNER_TEMP}/l4-job-pages.json"
+          node scripts/verify-l4-runtime.mjs "${RUNNER_TEMP}/l4-job-pages.json" failure
+
+  limit_plan:
+    name: L4-11 generate 256-entry matrix
+    if: inputs.mode == 'limit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.generate.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the boundary matrix
+        id: generate
+        shell: bash
+        run: node scripts/make-limit-matrix.mjs
+
+  limit:
+    name: L4-11 limit/${{ matrix.index }}
+    if: inputs.mode == 'limit'
+    needs: limit_plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.limit_plan.outputs.matrix) }}
+    steps:
+      - name: Execute one boundary leg
+        shell: bash
+        run: echo "L4-11 index=${{ matrix.index }}"
+
+  limit_report:
+    name: L4 256-job boundary report
+    needs: [limit_plan, limit]
+    if: always() && inputs.mode == 'limit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert all 256 jobs through the API
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100&filter=latest" \
+            > "${RUNNER_TEMP}/l4-job-pages.json"
+          node scripts/verify-l4-runtime.mjs "${RUNNER_TEMP}/l4-job-pages.json" limit
